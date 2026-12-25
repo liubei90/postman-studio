@@ -1,0 +1,33 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rootDir": ".",
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "apps/api/src/**/*.ts",
+    "apps/api/tests/**/*.ts",
+    "packages/shared/src/**/*.ts",
+    "packages/shared/tests/**/*.ts",
+    "packages/devkit-repo/src/**/*.ts",
+    "packages/devkit-repo/tests/**/*.ts",
+    "tools/**/*.ts",
+    "tools/**/tests/**/*.ts",
+    "scripts/**/*.ts",
+    "*.config.ts"
+  ]
+}

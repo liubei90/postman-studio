@@ -1,0 +1,12 @@
+{
+  "name": "@postman-studio/console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@postman-studio/repo": "workspace:*"
+  }
+}

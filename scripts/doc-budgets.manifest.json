@@ -1,0 +1,23 @@
+{
+  "README.md": { "target": 1150, "ceiling": 1150 },
+  "AGENTS.md": { "target": 2320, "ceiling": 2440 },
+  "docs/AGENTS.md": { "target": 2040, "ceiling": 2040 },
+  "docs/asset-ownership.md": { "target": 1000, "ceiling": 1050 },
+  "docs/architecture.md": { "target": 510, "ceiling": 510 },
+  "docs/development.md": { "target": 840, "ceiling": 890 },
+  "docs/testing.md": { "target": 630, "ceiling": 630 },
+  "docs/web-styling.md": { "target": 1320, "ceiling": 1320 },
+  "docs/core-guidelines/README.md": { "target": 560, "ceiling": 560 },
+  "docs/core-guidelines/general.md": { "target": 4790, "ceiling": 6380 },
+  "docs/core-guidelines/frontend.md": { "target": 1490, "ceiling": 1490 },
+  "docs/defensive-patterns/README.md": { "target": 640, "ceiling": 640 },
+  "docs/defensive-patterns/general.md": { "target": 1190, "ceiling": 1190 },
+  "docs/defensive-patterns/server-and-api.md": { "target": 840, "ceiling": 840 },
+  "docs/defensive-patterns/client-components.md": { "target": 1330, "ceiling": 1330 },
+  "docs/defensive-patterns/shared-contracts.md": { "target": 740, "ceiling": 740 },
+  "docs/persistence-changes/README.md": { "target": 1130, "ceiling": 1130 },
+  ".agents/notes/README.md": { "target": 2930, "ceiling": 2930 },
+  ".agents/notes/AGENTS.md": { "target": 200, "ceiling": 200 },
+  ".agents/notes/implemented/AGENTS.md": { "target": 260, "ceiling": 260 },
+  ".agents/notes/archived/AGENTS.md": { "target": 260, "ceiling": 260 }
+}

@@ -1,0 +1,34 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rootDir": ".",
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "paths": {
+      "@postman-studio/shared": [
+        "./packages/shared/lib/index.d.ts"
+      ],
+      "@postman-studio/repo": [
+        "./packages/devkit-repo/lib/index.d.ts"
+      ],
+      "@postman-studio/repo/readers": [
+        "./packages/devkit-repo/lib/readers.d.ts"
+      ]
+    },
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "apps/api/src/**/*.ts"
+  ]
+}

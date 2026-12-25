@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24.9', 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run verify-empty-catch
+      - run: pnpm run verify-no-nested-ternary
+      - run: pnpm run verify-typed-errors
+      - run: pnpm run verify-no-unknown-casts
+      - run: pnpm run test
+      - run: pnpm run doc-sync
+      - run: pnpm run test:coverage
+      # Artifact plane: build output must match the package manifests, and
+      # consumers must typecheck against lib declarations, not only src paths.
+      - run: pnpm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: gates
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.9'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Projects with credential-gated end-to-end tests declare their own
+      # secrets here; the config passes when a checkout has no e2e specs yet.
+      - run: pnpm run test:e2e
