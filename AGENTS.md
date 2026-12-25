@@ -30,10 +30,12 @@ scripts/       门禁与工具脚本
 
 ```sh
 pnpm install            # pnpm workspaces,node >=24.9;postinstall 把 core.hooksPath 指到 .githooks
-pnpm run typecheck      # tsc -p tsconfig.json(源码平面)
+pnpm run dev            # Host 开发入口(4810;前端另跑 pnpm run dev:web)
+pnpm run start          # 启动构建后的 Host 与前端(4810)
+pnpm run typecheck      # API/共享包 NodeNext + Web Bundler 两套类型检查
 pnpm run lint           # oxlint,规则在 .oxlintrc.json
-pnpm run test           # vitest run:单元与集成
-pnpm run build          # build:artifacts + build:check
+pnpm run test           # vitest run:单元与集成(真实 SQLite + 本地 HTTP 目标)
+pnpm run build          # tsc 产物 + Vite 前端 + build:check
 pnpm run doc-sync       # 文档门禁聚合(scripts/run-gates.ts doc-sync)
 pnpm run check:all      # doc-sync + lint + typecheck + empty-catch + no-nested-ternary + no-unknown-casts + typed-errors + test + build
 pnpm run console        # 参考控制台:http://127.0.0.1:4310/_console

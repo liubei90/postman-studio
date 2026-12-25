@@ -2,29 +2,28 @@
 
 本文件是模块地图:应用如何组成、模块如何关联、扩展点在哪。**改架构前先读本页**,重大结构决策要写 Agent Note。
 
-## 组成(当前占位,随实现填充)
+## 组成
 
-```
-apps/web  → 页面/组件/客户端状态 → 经 HTTP 调用 apps/api
-apps/api  → HTTP 路由 → 服务层 → 数据访问(DB/外部服务)
-packages/shared → 前后端共享的类型、DTO、校验、常量(契约单一来源)
-```
+- `apps/web`:React 19 + Vite 客户端,只做操作与展示,经 HTTP 调用 `apps/api`。
+- `apps/api`:Node HTTP Host,路由 → 服务 → 仓储(`node:sqlite`);执行请求、脚本、Cookie、导入导出与集合运行。
+- `packages/shared`:Zod 契约、品牌 ID、`AppError`、默认值与 HTTP 助手。
 
-## 分层规则
+## 分层
 
-- 控制器薄、服务层承载业务、数据访问隔离在仓储/DAO。
-- 依赖方向单一:`apps/*` → `packages/shared`;`apps/*` 之间的直接依赖禁止,共享一律经 `packages/shared`。
-- 每个模块只通过自己的入口暴露能力;跨模块调用走入口,不深入对方内部文件。
-- 前端状态归属清楚:服务端数据经请求层获取并缓存,纯 UI 状态留在就近组件持有。
-- 边界输入要校验:HTTP 请求体、查询参数、外部服务响应在进入业务层前解析为类型化值。
-- 新能力先写 [proposed Agent Note](../.agents/notes/README.md),评审后再实现。
+- 前端只做操作与展示:发送、持久化、脚本、Cookie、代码生成与 Runner 都在 Host;客户端仅保留响应体、发送状态等易失状态。
+- 路由边界用 Zod 解析输入;控制器只解析、调用一个服务并映射响应;业务规则在 `apps/api/src/services`;SQL 隔离在 `apps/api/src/repositories`。
+- 请求执行由 `HttpService` 承担:变量解析 → Pre-request 脚本 → URL/Header/Auth/Body → undici(手动重定向与超时)→ Cookie 落库 → Tests → 历史。脚本在 `node:vm` 中用 `pm` API 运行,变量改动回写仓储。
+- 窄视口下侧栏变为抽屉,请求/响应改为纵向堆叠。
+
+## 持久化
+
+SQLite schema 由 `apps/api/migrations/*.sql` 定义并按文件名顺序执行;变更需新增迁移、重生成 `docs/persistence-catalog.md` 并补 `docs/persistence-changes` 记录。
 
 ## 扩展点
 
-(随项目演进填充:认证中间件、数据源 provider、事件总线、后台任务、前端路由与模块等。)
+- 请求执行:在 `HttpService` 的 Body/Auth/Redirect 辅助函数上扩展,保持返回 `HttpResponseData`。
+- 脚本 API:`script-runner.ts` 的 sandbox 对象是唯一注入点,新增 `pm` 能力需更新类型与测试。
+- 契约:新字段先加 `packages/shared` schema 与 DTO,再改仓储、服务与前端。
+- 测试:`apps/api/tests/harness.ts` 提供临时 SQLite Host 与本地 echo 服务。
 
-每个扩展点写清三件事:契约(接口与错误语义)、生命周期(注册与注销时机)、装配位置(在哪一层接入)。扩展点只暴露契约所需的类型,不泄漏实现细节。
-
-## 决策记录
-
-架构决策与理由在 [Agent Notes](../.agents/notes/README.md);本页只放当前事实的地图。
+决策记录在 [Agent Notes](../.agents/notes/README.md)。

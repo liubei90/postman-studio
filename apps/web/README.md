@@ -1,0 +1,18 @@
+# Postman Studio Web
+
+`apps/web` 是 Postman Studio 的浏览器客户端(React 19 + Vite),只负责操作、展示与本地交互状态。
+
+## 结构
+
+- `src/state/store.tsx`:唯一应用状态仓库。快照数据来自 `GET /api/state`,标签页、草稿、布局与环境选择通过 `PUT /api/workspaces/:id/ui-state` 回写 SQLite;响应体与发送中状态只保留在当前页面内存。
+- `src/api/client.ts`:强类型 `fetch` 封装,统一解析 `ApiEnvelope` 并把错误转换为 `AppError` 子类。
+- `src/components/`:工作台外壳、集合树、环境/历史面板、请求编辑器(Params/Authorization/Headers/Body/Scripts/Settings)、Response 面板、集合运行器、环境与集合编辑器,以及设置/导入/Cookie/代码片段弹窗。
+- `src/utils/`:URL 与 Query/Path 变量同步、方法样式、格式化与剪贴板/下载助手。
+- `src/i18n/`:所有用户可见文案的字典与 `t()` 查表。
+- `src/styles/`:主题 token(`theme.css`)、基础与控件样式、布局、请求与响应样式。主题切换只改 `html[data-theme]` 与 CSS 变量。
+
+## 开发与构建
+
+- `pnpm run dev:web`:启动 Vite(5173),把 `/api` 代理到 `http://127.0.0.1:4810`。
+- `pnpm run build:web`:输出到 `apps/web/dist`,由 Host 在 4810 端口直接托管。
+- 前端不直接访问 SQLite,也不直接向目标服务器发包;所有请求都由 Host 的 `/api/http/send` 执行。

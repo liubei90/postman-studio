@@ -27,12 +27,17 @@ node scripts/install-git-hooks.mjs
 
 ## 参考控制台
 
-`pnpm run console` 启动自看式只读控制台,打开 `http://127.0.0.1:4310/_console`;`/_console` 是保留前缀。门禁页默认可以运行目录内的门禁脚本,端口、仓库根与超时用环境变量覆盖,细节见 [tools/console/README](../tools/console/README.md)。
+`pnpm run console` 启动只读控制台 `http://127.0.0.1:4310/_console`;`/_console` 为保留前缀,细节见 [tools/console/README](../tools/console/README.md)。
+
+## 本地运行
+
+- 生产:`pnpm run build` 后 `pnpm start`(http://127.0.0.1:4810);数据库默认在 `~/.local/share/postman-studio`。
+- 开发:两个终端运行 `pnpm run dev`(Host,4810)与 `pnpm run dev:web`(Vite,5173,代理 `/api`);若 `packages/shared/lib` 不存在先运行一次 `pnpm run build:artifacts`。
 
 ## 构建与产物平面
 
-- `pnpm run build:artifacts` 只产出构建产物:`tsc -b` 写 `apps/*/lib` 与 `packages/*/lib`,不检查消费者。
-- `pnpm run build:check` 读取已有产物做两件事:`scripts/check-built-exports.ts` 验证每个 workspace 包声明的入口(`exports`/`main`/`types`)真实存在且能被 Node 加载;[tsconfig.artifacts.json](../tsconfig.artifacts.json) 把 `@postman-studio/shared` 指到 `lib` 声明,对 `apps/*/src` 做类型检查。
+- `pnpm run build:artifacts` 依次编译 `packages/shared`、`packages/devkit-repo`、`apps/api` 与 `apps/web` 入口占位到各自 `lib/`,并用 Vite 构建 `apps/web/dist`;不检查消费者。
+- `pnpm run build:check` 读取已有产物做两件事:`scripts/check-built-exports.ts` 验证每个 workspace 包声明的入口(`exports`/`main`/`types`)真实存在且能被 Node 加载;[tsconfig.artifacts.json](../tsconfig.artifacts.json) 把 `@postman-studio/shared` 指到 `lib` 声明,对 API 消费端做类型检查。
 - `pnpm run build` 依次执行两者。只改了包导出面而只跑 `pnpm run typecheck` 会漏掉产物平面:源码平面的 `paths` 永远指向 `src`,看不见 `lib` 与 manifest 不一致。
 
 ## CI 组织
@@ -43,9 +48,3 @@ node scripts/install-git-hooks.mjs
 - `e2e` 只在 PR 上跑,执行 `pnpm run test:e2e`;没有凭据或尚无 e2e 用例时不会失败,因为 [vitest.e2e.config.ts](../vitest.e2e.config.ts) 设了 `passWithNoTests: true`,单个用例用 `describe.skipIf` 在自己依赖的环境缺失时跳过。
 
 `pnpm run check:all` 是本地全量(`doc-sync` + lint + typecheck + empty-catch + no-nested-ternary + no-unknown-casts + typed-errors + test + build)。hooks 只做秒级检查,全量证据由 CI 承担。
-
-## TODO 标记
-
-- `FIXME` — 应阻止发布的缺陷;发布前必须处理或经评审同意。
-- `TODO` — 应尽快处理。
-- `XXX` — 可能某天处理,不承诺。

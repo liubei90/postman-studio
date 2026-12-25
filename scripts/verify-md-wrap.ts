@@ -61,10 +61,24 @@ function maskStructuralDelimiters(source: string): string {
 }
 
 /** Find every hard-wrapped prose paragraph in one Markdown file via its AST. */
+/**
+ * Blank persistence-change record metadata lines: the record format requires
+ * `Schema-Digest:` and `Predecessor:` on adjacent lines, which the Markdown AST
+ * would otherwise read as one hard-wrapped prose paragraph.
+ */
+function maskPersistenceHeader(source: string): string {
+  const lines = source.split('\n')
+  if ((lines[0] ?? '').startsWith('# 持久化变更：') && (lines[2] ?? '').startsWith('Schema-Digest: ') && (lines[3] ?? '').startsWith('Predecessor: ')) {
+    lines[2] = ''
+    lines[3] = ''
+  }
+  return lines.join('\n')
+}
+
 function findViolations(absPath: string): Violation[] {
   const file = relative(root, absPath)
   const source = readFileSync(absPath, 'utf8')
-  const parsedSource = maskStructuralDelimiters(source)
+  const parsedSource = maskPersistenceHeader(maskStructuralDelimiters(source))
   const tree = parseMarkdown(parsedSource)
   const out: Violation[] = []
   const rawLines = source.split('\n')

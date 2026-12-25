@@ -156,4 +156,6 @@ Schema 摘要：sha256:0449872bb50149988c56eeb630eeb70a99501ea3f1af8503fb9107ea4
 
 ## 已确认的变更
 
-当前没有持久化变更记录。schema 为空时记录链为空是合法状态；schema 非空时 `verify-persistence-changes` 会要求新增记录。
+| 日期 | 标题 | Schema 摘要 |
+|---|---|---|
+| 2026-12-25 | [Postman Studio 初始 schema](persistence-changes/2026-12-25-initial-schema.md) | `sha256:0449872bb50149988c56eeb630eeb70a99501ea3f1af8503fb9107ea46e1099f` |
