@@ -2,7 +2,7 @@
  * SQLite connection bootstrap and forward-only migration runner.
  */
 
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DatabaseError } from '../errors.js'
@@ -17,7 +17,7 @@ const MIGRATIONS_DIRECTORY = resolve(import.meta.dirname, '../../migrations')
  * @returns An open connection with foreign keys and WAL enabled where supported.
  */
 export function openDatabase(dbPath: string, migrationsDirectory = MIGRATIONS_DIRECTORY): DatabaseSync {
-  if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
+  if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
   let db: DatabaseSync
   try {
     db = new DatabaseSync(dbPath)
@@ -30,6 +30,7 @@ export function openDatabase(dbPath: string, migrationsDirectory = MIGRATIONS_DI
     db.exec('PRAGMA busy_timeout = 5000')
     if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
     runMigrations(db, migrationsDirectory)
+    if (dbPath !== ':memory:') restrictDatabaseFiles(dbPath)
   }
   catch (error) {
     db.close()
@@ -37,6 +38,20 @@ export function openDatabase(dbPath: string, migrationsDirectory = MIGRATIONS_DI
     throw new DatabaseError('Cannot initialise SQLite schema', { cause: error })
   }
   return db
+}
+
+/** Restrict the SQLite file and its WAL siblings to the owner. */
+function restrictDatabaseFiles(dbPath: string): void {
+  for (const suffix of ['', '-wal', '-shm']) {
+    const file = `${dbPath}${suffix}`
+    if (!existsSync(file)) continue
+    try {
+      chmodSync(file, 0o600)
+    }
+    catch (_chmodFailed) {
+      // A filesystem without POSIX permissions still runs; the database remains readable by the host.
+    }
+  }
 }
 
 /**
