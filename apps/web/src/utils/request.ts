@@ -49,6 +49,7 @@ export function localErrorResponse(definition: RequestDefinition, message: strin
       bodyBytes: 0,
     },
     rawRequest: null,
+    rawResponse: null,
     status: 0,
     statusText: '',
     protocol: null,

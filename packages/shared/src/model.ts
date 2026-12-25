@@ -347,6 +347,16 @@ export interface RawHttpRequest {
   text: string
 }
 
+/** Wire-level view of the HTTP response received by the host. */
+export interface RawHttpResponse {
+  statusLine: string
+  headers: HeaderPair[]
+  body: string
+  bodyEncoding: 'utf8' | 'base64' | 'none'
+  truncated: boolean
+  text: string
+}
+
 /** Response returned by the host for one executed request. */
 export interface HttpResponseData {
   request: {
@@ -356,6 +366,7 @@ export interface HttpResponseData {
     bodyBytes: number
   }
   rawRequest: RawHttpRequest | null
+  rawResponse: RawHttpResponse | null
   status: number
   statusText: string
   protocol: string | null

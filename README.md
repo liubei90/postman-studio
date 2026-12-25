@@ -10,8 +10,8 @@ Postman Studio 是一个本地优先的 Postman 风格 API 客户端:浏览器�
 - **集合与请求**:工作区、集合、嵌套文件夹、请求的增删改查、复制、重命名、排序;请求草稿、打开标签页、布局尺寸与草稿在刷新后恢复。支持 Postman Collection v2.1 JSON 导入/导出与 cURL 导入、Copy as cURL。
 - **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 访问令牌)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
 - **变量与脚本**:全局、集合、环境、Local/iterationData 优先级解析与 `{{$guid}}` 等动态变量;请求与集合级 Pre-request / Tests 脚本,提供 `pm.environment`、`pm.globals`、`pm.collectionVariables`、`pm.variables`、`pm.iterationData`、`pm.request`、`pm.response`、`pm.test`、`pm.expect`(Chai)、`pm.sendRequest`、`pm.execution.setNextRequest` 与 console 捕获。
-- **Response**:状态/耗时/大小、Pretty/Raw/Preview、JSON 语法着色、Headers、Cookies、Test Results、原始 HTTP 请求(方法、路径、Host/请求头/请求体)、重定向步骤、截断提示,保存响应体或完整响应。
-- **原始 HTTP 请求**:发送前可从 Send 菜单或右侧工具栏预览解析变量/鉴权/Cookie 后的报文;发送后在 Response 的 Raw Request 标签查看实际发出的请求行、请求头与请求体,并可复制。
+- **Response**:状态/耗时/大小、Pretty/Raw/Preview、JSON 语法着色、Headers、Cookies、Test Results、原始 HTTP 请求与响应(请求行/请求头/请求体、状态行/响应头/响应体)、重定向步骤、截断提示,保存响应体或完整响应。
+- **原始 HTTP 报文**:发送前可从 Send 菜单或右侧工具栏预览解析变量/鉴权/Cookie 后的请求报文;发送后在 Response 的 Raw Request 与 Raw Response 标签分别查看实际发出的请求行/请求头/请求体,以及返回的状态行/响应头/响应体,均可复制;二进制体按 base64 展示并提示,响应截断时给出标记。
 - **环境与历史**:环境/Globals 变量表(Initial/Current、Secret、启用开关)、激活环境切换;请求历史列表、搜索、重放与删除。
 - **其他工具**:Collection Runner(迭代、延迟、CSV/JSON 数据文件、停止策略、下一请求控制、汇总统计与结果表)、Cookie 管理器、代码片段生成(14 种语言)、全局搜索、浅色/深色主题、设置与本地数据清理。
 

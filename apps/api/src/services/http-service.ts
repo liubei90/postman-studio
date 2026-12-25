@@ -3,6 +3,7 @@
  * scripts and history. All network traffic for the product originates here.
  */
 
+import { STATUS_CODES } from 'node:http'
 import {
   Agent,
   Headers as UndiciHeaders,
@@ -33,6 +34,7 @@ import {
   type RequestBody,
   type RequestDefinition,
   type RawHttpRequest,
+  type RawHttpResponse,
   type RequestId,
   type ResponseCookie,
   type ScriptConsoleEntry,
@@ -244,6 +246,7 @@ export class HttpService {
         bodyBytes: outcome.sent.bodyBytes,
       },
       rawRequest: outcome.rawRequest,
+      rawResponse: buildRawHttpResponse(outcome),
       status: outcome.status,
       statusText: outcome.statusText,
       protocol: null,
@@ -714,6 +717,7 @@ export class HttpService {
         bodyBytes: 0,
       },
       rawRequest: null,
+      rawResponse: null,
       status: 0,
       statusText: '',
       protocol: null,
@@ -1150,6 +1154,24 @@ function buildRawHttpRequest(method: string, url: string, headers: HeaderPair[],
   const headerText = finalHeaders.map(header => `${header.key}: ${header.value}`).join('\r\n')
   const text = `${requestLine}\r\n${headerText}\r\n\r\n${bodyText}`
   return { requestLine, headers: finalHeaders, body: bodyText, bodyEncoding, text }
+}
+
+/** Build the wire-level text representation of the final HTTP response. */
+function buildRawHttpResponse(outcome: FetchOutcome): RawHttpResponse | null {
+  if (outcome.status <= 0) return null
+  const statusText = outcome.statusText === '' ? STATUS_CODES[outcome.status] ?? '' : outcome.statusText
+  const statusLine = `HTTP/1.1 ${String(outcome.status)}${statusText === '' ? '' : ` ${statusText}`}`
+  const bodyEncoding: RawHttpResponse['bodyEncoding'] = outcome.body === '' ? 'none' : outcome.bodyEncoding
+  const headerText = outcome.headers.map(header => `${header.key}: ${header.value}`).join('\r\n')
+  const text = `${statusLine}\r\n${headerText}\r\n\r\n${outcome.body}`
+  return {
+    statusLine,
+    headers: outcome.headers,
+    body: outcome.body,
+    bodyEncoding,
+    truncated: outcome.truncated,
+    text,
+  }
 }
 
 /** Read a response body while capping retained bytes. */

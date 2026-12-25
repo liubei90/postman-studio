@@ -103,12 +103,21 @@ describe('host HTTP execution', () => {
     expect(raw?.body).toBe('{"hello":"world"}')
     expect(raw?.bodyEncoding).toBe('utf8')
     expect(raw?.text).toContain('POST /echo?from=tester&x=1 HTTP/1.1')
+    const rawResponse = result.response.rawResponse
+    expect(rawResponse?.statusLine).toBe('HTTP/1.1 200 OK')
+    expect(rawResponse?.headers.some(header => header.key.toLowerCase() === 'x-echo' && header.value === 'yes')).toBe(true)
+    expect(rawResponse?.bodyEncoding).toBe('utf8')
+    expect(rawResponse?.truncated).toBe(false)
+    expect(rawResponse?.body).toContain('"method":"POST"')
+    expect(rawResponse?.text.startsWith('HTTP/1.1 200 OK\r\n')).toBe(true)
+    expect(rawResponse?.text).toContain('"method":"POST"')
     expect(result.response.headers.some(header => header.key.toLowerCase() === 'x-echo' && header.value === 'yes')).toBe(true)
 
     const history = await apiOk<HistoryRecord>(harness, 'GET', `/api/history/${result.historyId ?? ''}`)
     expect(history.name).toBe('Echo with auth')
     expect(history.status).toBe(200)
     expect(history.response?.status).toBe(200)
+    expect(history.response?.rawResponse?.statusLine).toBe('HTTP/1.1 200 OK')
 
     const apiKeyResult = await send({
       ...base,
@@ -196,6 +205,7 @@ describe('host HTTP execution', () => {
     })
     expect(timedOut.response.error).toContain('timed out')
     expect(timedOut.response.status).toBe(0)
+    expect(timedOut.response.rawResponse).toBeNull()
 
     const urlencoded = await send({
       ...base,
@@ -300,6 +310,8 @@ describe('host HTTP execution', () => {
     expect(truncated.response.truncated).toBe(true)
     expect(truncated.response.body).toHaveLength(1024)
     expect(truncated.response.sizeBytes).toBe(1024)
+    expect(truncated.response.rawResponse?.truncated).toBe(true)
+    expect(truncated.response.rawResponse?.body).toHaveLength(1024)
     void ws
 
     const httpError = await send({ ...base, name: 'Teapot', url: `${echo.url}/status/418` })
