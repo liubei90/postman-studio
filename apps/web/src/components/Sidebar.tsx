@@ -4,14 +4,17 @@ import {
   FolderTree,
   Globe2,
   History,
+  Home,
   Import,
   PanelLeftClose,
   PanelLeftOpen,
   PlayCircle,
   Plus,
+  Search,
   Settings,
   Trash2,
 } from 'lucide-react'
+import { newId } from '@postman-studio/shared'
 import { api } from '../api/client'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
@@ -20,15 +23,27 @@ import { EnvironmentPanel } from './EnvironmentPanel'
 import { HistoryPanel } from './HistoryPanel'
 import { ConfirmModal } from './ConfirmModal'
 import { PromptModal } from './PromptModal'
+import { ThemeToggleButton } from './ThemeToggleButton'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
 /** Props for the left icon rail. */
 export interface SidebarRailProps {
   onOpenSettings: () => void
   onOpenCookies: () => void
+  onOpenSearch: () => void
 }
 
-export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps): ReactNode {
-  const { data, ui, setUi, openRunner, toast } = useApp()
+export function SidebarRail({ onOpenSettings, onOpenCookies, onOpenSearch }: SidebarRailProps): ReactNode {
+  const { data, ui, activeTab, setUi, setUiUpdater, openRunner, toast } = useApp()
+
+  const openHome = (): void => {
+    setUiUpdater((previous) => {
+      const existing = previous.tabs.find(tab => tab.kind === 'home')
+      if (existing !== undefined) return { ...previous, activeTabId: existing.id }
+      const tab = { id: newId(), kind: 'home' as const, title: t('topbar.home'), collectionId: null, environmentId: null }
+      return { ...previous, tabs: [...previous.tabs, tab], activeTabId: tab.id }
+    })
+  }
 
   const openRunnerForFirst = (): void => {
     const collection = data?.collections[0]
@@ -41,6 +56,8 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
 
   return (
     <nav className="pm-rail" aria-label={t('sidebar.collections')}>
+      <WorkspaceSwitcher variant="rail" />
+      <div className="pm-rail-divider" />
       <button
         type="button"
         className="pm-rail-btn"
@@ -52,6 +69,16 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
         {ui.sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
       </button>
       <div className="pm-rail-divider" />
+      <button
+        type="button"
+        className="pm-rail-btn"
+        data-active={activeTab?.kind === 'home'}
+        title={t('topbar.home')}
+        aria-label={t('topbar.home')}
+        onClick={openHome}
+      >
+        <Home size={18} />
+      </button>
       <button
         type="button"
         className="pm-rail-btn"
@@ -104,6 +131,16 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
       <button
         type="button"
         className="pm-rail-btn"
+        title={t('globalSearch.title')}
+        aria-label={t('globalSearch.title')}
+        onClick={onOpenSearch}
+      >
+        <Search size={18} />
+      </button>
+      <ThemeToggleButton variant="rail" />
+      <button
+        type="button"
+        className="pm-rail-btn"
         title={t('common.settings')}
         aria-label={t('common.settings')}
         onClick={onOpenSettings}
@@ -117,9 +154,11 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
 /** Props for the sidebar panel. */
 export interface SidebarProps {
   onOpenImport: (view: 'collection' | 'environment' | 'curl') => void
+  onOpenSettings: () => void
+  onOpenSearch: () => void
 }
 
-export function Sidebar({ onOpenImport }: SidebarProps): ReactNode {
+export function Sidebar({ onOpenImport, onOpenSettings, onOpenSearch }: SidebarProps): ReactNode {
   const { data, ui, setUi, refresh, run, openEnvironment } = useApp()
   const [prompt, setPrompt] = useState<'collection' | 'environment' | null>(null)
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
@@ -160,6 +199,7 @@ export function Sidebar({ onOpenImport }: SidebarProps): ReactNode {
 
   return (
     <aside className="pm-sidebar" style={{ width: ui.sidebarWidth }} aria-label={title}>
+      <WorkspaceSwitcher variant="sidebar" />
       <div className="pm-sidebar-header">
         <h2 className="pm-sidebar-title">
           {title}
@@ -247,6 +287,15 @@ export function Sidebar({ onOpenImport }: SidebarProps): ReactNode {
           />
         )}
         {view === 'history' && <HistoryPanel />}
+      </div>
+      <div className="pm-sidebar-mobile-actions">
+        <button type="button" className="pm-btn" data-variant="outline" data-size="compact" onClick={onOpenSearch}>
+          <Search size={14} /> {t('globalSearch.title')}
+        </button>
+        <ThemeToggleButton />
+        <button type="button" className="pm-icon-btn" title={t('common.settings')} aria-label={t('common.settings')} onClick={onOpenSettings}>
+          <Settings size={17} />
+        </button>
       </div>
       <div className="pm-sidebar-footer">
         {view === 'collections' && (

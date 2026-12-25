@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AlertCircle, Cookie, Globe2, Lock, Terminal } from 'lucide-react'
 import { t } from './i18n'
 import { useApp } from './state/store'
-import { TopBar } from './components/TopBar'
 import { Sidebar, SidebarRail } from './components/Sidebar'
 import { TabsBar } from './components/TabsBar'
 import { Welcome } from './components/Welcome'
@@ -15,6 +14,7 @@ import { Toasts } from './components/Toasts'
 import { SettingsModal } from './components/SettingsModal'
 import { ImportModal, type ImportView } from './components/ImportModal'
 import { CookiesModal } from './components/CookiesModal'
+import { GlobalSearchModal } from './components/GlobalSearchModal'
 
 function Footer({ onOpenCookies }: { onOpenCookies: () => void }): ReactNode {
   const { data, ui, consoleOpen, setConsoleOpen } = useApp()
@@ -62,6 +62,7 @@ export function App(): ReactNode {
   const [cookiesOpen, setCookiesOpen] = useState(false)
   const [importView, setImportView] = useState<ImportView | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
 
   const themeSetting = data?.settings.theme ?? 'light'
   useEffect(() => {
@@ -128,10 +129,19 @@ export function App(): ReactNode {
 
   return (
     <div className="pm-app" data-sidebar-open={sidebarOpen}>
-      <TopBar onOpenSettings={() => { setSettingsOpen(true) }} onToggleSidebar={() => { setSidebarOpen(previous => !previous) }} />
       <div className="pm-main">
-        <SidebarRail onOpenSettings={() => { setSettingsOpen(true) }} onOpenCookies={() => { setCookiesOpen(true) }} />
-        {(!ui.sidebarCollapsed || sidebarOpen) && <Sidebar onOpenImport={openImport} />}
+        <SidebarRail
+          onOpenSettings={() => { setSettingsOpen(true) }}
+          onOpenCookies={() => { setCookiesOpen(true) }}
+          onOpenSearch={() => { setSearchOpen(true) }}
+        />
+        {(!ui.sidebarCollapsed || sidebarOpen) && (
+          <Sidebar
+            onOpenImport={openImport}
+            onOpenSettings={() => { setSettingsOpen(true) }}
+            onOpenSearch={() => { setSearchOpen(true) }}
+          />
+        )}
         {sidebarOpen && (
           <button
             type="button"
@@ -141,7 +151,7 @@ export function App(): ReactNode {
           />
         )}
         <div className="pm-main-area">
-          <TabsBar />
+          <TabsBar onToggleSidebar={() => { setSidebarOpen(previous => !previous) }} />
           <div className="pm-workspace-shell">
             {renderActive()}
           </div>
@@ -153,6 +163,7 @@ export function App(): ReactNode {
       {settingsOpen && <SettingsModal onClose={() => { setSettingsOpen(false) }} />}
       {cookiesOpen && <CookiesModal onClose={() => { setCookiesOpen(false) }} />}
       {importView !== null && <ImportModal initialTab={importView} onClose={() => { setImportView(null) }} />}
+      {searchOpen && <GlobalSearchModal onClose={() => { setSearchOpen(false) }} />}
     </div>
   )
 }

@@ -1,11 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { environmentIdSchema } from '@postman-studio/shared'
-import { ChevronDown, Folder, Globe2, Home, MoreHorizontal, PlayCircle, Plus, Settings, X } from 'lucide-react'
+import { ChevronDown, Folder, Globe2, Home, Menu, MoreHorizontal, PlayCircle, Plus, Settings, X } from 'lucide-react'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
 import { useOutsideClick } from '../hooks/useOutsideClick'
 
-export function TabsBar(): ReactNode {
+export interface TabsBarProps {
+  onToggleSidebar: () => void
+}
+
+export function TabsBar({ onToggleSidebar }: TabsBarProps): ReactNode {
   const { data, ui, activeTab, setUi, closeTab, closeOtherTabs, closeAllTabs, openNewRequest } = useApp()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -17,6 +21,14 @@ export function TabsBar(): ReactNode {
 
   return (
     <div className="pm-tabbar">
+      <button
+        type="button"
+        className="pm-icon-btn pm-mobile-menu"
+        aria-label={t('sidebar.collections')}
+        onClick={onToggleSidebar}
+      >
+        <Menu size={18} />
+      </button>
       <div className="pm-tabs-scroll" role="tablist" aria-label="Open tabs">
         {ui.tabs.map((tab) => {
           const active = tab.id === ui.activeTabId
