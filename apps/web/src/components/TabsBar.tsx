@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { environmentIdSchema } from '@postman-studio/shared'
-import { ChevronDown, Folder, Globe2, Home, Menu, MoreHorizontal, PlayCircle, Plus, Settings, X } from 'lucide-react'
+import { ChevronDown, FileCode2, Folder, Globe2, Home, Menu, MoreHorizontal, PlayCircle, Plus, Settings, X } from 'lucide-react'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
 import { useOutsideClick } from '../hooks/useOutsideClick'
@@ -90,6 +90,13 @@ export function TabsBar({ onToggleSidebar }: TabsBarProps): ReactNode {
                 <>
                   <span className="pm-tab-icon"><Folder size={14} /></span>
                   <span className="pm-tab-name">{tab.title}</span>
+                </>
+              )}
+              {tab.kind === 'httpFile' && (
+                <>
+                  <span className="pm-tab-icon"><FileCode2 size={14} /></span>
+                  <span className="pm-tab-name">{tab.title}</span>
+                  {tab.dirty && <span className="pm-tab-dirty" title={t('tabs.unsaved')} />}
                 </>
               )}
               <button

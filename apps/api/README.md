@@ -19,7 +19,7 @@
 - `/api/state`、`/api/settings`、`/api/workspaces/*`:快照、设置、工作区与 UI 状态。
 - `/api/collections/*`、`/api/folders/*`、`/api/requests/*`:集合树与请求 CRUD/复制/导出。
 - `/api/environments/*`、`/api/import/*`、`/api/curl/import`:环境、Postman JSON 与 cURL 导入导出。
-- `/api/http/send`、`/api/codegen`、`/api/runner/run`:请求执行、代码生成与集合运行。
+- `/api/http/send`、`/api/http-file/send`、`/api/codegen`、`/api/runner/run`:请求执行、HTTP 文件请求执行、代码生成与集合运行。
 - `/api/history/*`、`/api/cookies/*`:历史与 Cookie 罐。
 
 ## 失败语义

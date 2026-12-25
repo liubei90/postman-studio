@@ -1,0 +1,340 @@
+/**
+ * Parser and helpers for HTTP-file collections: plain-text .http files with variables,
+ * multiple requests, headers and bodies (JetBrains HTTP Client / VS Code REST Client style).
+ */
+
+import { createEmptyRequest } from './factory.js'
+import type { RequestDefinition } from './model.js'
+
+/** Default text inserted when creating a new HTTP file collection. */
+export const HTTP_FILE_TEMPLATE = `@baseUrl = 'http://localhost:8080'
+
+POST {{baseUrl}}/api/example
+Content-Type: application/json
+
+{
+  "message": "Hello"
+}
+`
+
+/** One request header parsed from a .http file. */
+export interface HttpFileHeader {
+  key: string
+  value: string
+  line: number
+}
+
+/** One file-scoped variable definition. */
+export interface HttpFileVariable {
+  name: string
+  value: string
+  line: number
+}
+
+/** A request block located in an HTTP file. */
+export interface HttpFileRequest {
+  index: number
+  key: string
+  name: string
+  method: string
+  url: string
+  headers: HttpFileHeader[]
+  body: string
+  bodyLanguage: 'json' | 'text' | 'none'
+  line: number
+  endLine: number
+  bodyStartLine: number | null
+  bodyEndLine: number | null
+  raw: string
+}
+
+/** Parser diagnostic for a malformed line. */
+export interface HttpFileError {
+  line: number
+  message: string
+}
+
+/** Parsed HTTP file. */
+export interface HttpFileDocument {
+  variables: HttpFileVariable[]
+  parameters: Record<string, string>
+  requests: HttpFileRequest[]
+  comments: number[]
+  separators: number[]
+  errors: HttpFileError[]
+}
+
+const METHOD_PATTERN = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s+(.+?)\s*$/iu
+const VARIABLE_PATTERN = /^\s*@([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*?)\s*$/u
+const HEADER_PATTERN = /^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*?)\s*$/u
+const NAME_PATTERN = /^\s*#\s*@name\s+(.+?)\s*$/u
+
+interface BuildingRequest {
+  line: number
+  method: string
+  url: string
+  name: string | null
+  headers: HttpFileHeader[]
+  inBody: boolean
+  bodyLines: string[]
+  bodyBlankBuffer: number
+  bodyStartLine: number | null
+  lastContentLine: number
+  lastBodyLine: string
+}
+
+/** Strip surrounding single or double quotes from a variable value. */
+function stripQuotes(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed.charAt(0)
+    const last = trimmed.charAt(trimmed.length - 1)
+    if ((first === "'" && last === "'") || (first === '"' && last === '"')) {
+      return trimmed.slice(1, -1)
+    }
+  }
+  return trimmed
+}
+
+/** Remove a trailing HTTP version marker from a URL line. */
+function normalizeUrl(value: string): string {
+  return value.trim().replace(/\s+HTTP\/[0-9.]+\s*$/iu, '').trim()
+}
+
+/** Determine the body language from the raw text. */
+function detectBodyLanguage(body: string): 'json' | 'text' | 'none' {
+  const trimmed = body.trim()
+  if (trimmed === '') return 'none'
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (typeof parsed === 'object' && parsed !== null) return 'json'
+    }
+    catch (_invalidJson) {
+      return 'text'
+    }
+  }
+  return 'text'
+}
+
+/** Finish a request block and append it to the parsed list. */
+function finishCurrent(building: BuildingRequest | null, lines: readonly string[], requests: HttpFileRequest[]): null {
+  if (building === null) return null
+  const body = building.bodyLines.join('\n').trimEnd()
+  const bodyLanguage = detectBodyLanguage(body)
+  const raw = lines.slice(building.line, building.lastContentLine + 1).join('\n')
+  const index = requests.length
+  requests.push({
+    index,
+    key: `${String(index)}:${building.method}:${building.url}`,
+    name: building.name === null ? building.url : building.name,
+    method: building.method,
+    url: building.url,
+    headers: building.headers,
+    body,
+    bodyLanguage,
+    line: building.line,
+    endLine: building.lastContentLine,
+    bodyStartLine: body === '' ? null : building.bodyStartLine,
+    bodyEndLine: body === '' ? null : building.lastContentLine,
+    raw,
+  })
+  return null
+}
+
+/** Create a new request builder. */
+function createBuilding(line: number, method: string, url: string, name: string | null): BuildingRequest {
+  return {
+    line,
+    method: method.toUpperCase(),
+    url: normalizeUrl(url),
+    name,
+    headers: [],
+    inBody: false,
+    bodyLines: [],
+    bodyBlankBuffer: 0,
+    bodyStartLine: null,
+    lastContentLine: line,
+    lastBodyLine: '',
+  }
+}
+
+/** Append one non-empty body line, flushing buffered blank lines first. */
+function appendBodyLine(building: BuildingRequest, lineIndex: number, lineText: string): void {
+  if (building.bodyBlankBuffer > 0) {
+    for (let index = 0; index < building.bodyBlankBuffer; index += 1) building.bodyLines.push('')
+    building.bodyBlankBuffer = 0
+  }
+  if (building.bodyStartLine === null) building.bodyStartLine = lineIndex
+  building.bodyLines.push(lineText)
+  building.lastContentLine = lineIndex
+  building.lastBodyLine = lineText.trimEnd()
+}
+
+/**
+ * Parse an HTTP file source into variables and request blocks.
+ * Supports @name = value variables, comments, ### separators, optional request names,
+ * headers, and JSON or text bodies with or without a blank line after headers.
+ * @param source - Full file text.
+ * @returns Parsed document with requests, variables and diagnostics.
+ */
+export function parseHttpFile(source: string): HttpFileDocument {
+  const rawLines = source.split('\n')
+  const lines = rawLines.map(line => (line.endsWith('\r') ? line.slice(0, -1) : line))
+  const variables: HttpFileVariable[] = []
+  const parameters: Record<string, string> = {}
+  const requests: HttpFileRequest[] = []
+  const comments: number[] = []
+  const separators: number[] = []
+  const errors: HttpFileError[] = []
+  let pendingName: string | null = null
+  let current: BuildingRequest | null = null
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const trimmed = line.trim()
+
+    if (trimmed.startsWith('###')) {
+      current = finishCurrent(current, lines, requests)
+      separators.push(index)
+      const name = trimmed.replace(/^#+\s*/u, '').trim()
+      if (name !== '') pendingName = name
+      continue
+    }
+
+    const nameMatch = NAME_PATTERN.exec(line)
+    if (nameMatch !== null) {
+      current = finishCurrent(current, lines, requests)
+      pendingName = (nameMatch[1] ?? '').trim()
+      comments.push(index)
+      continue
+    }
+
+    if (trimmed.startsWith('#') || trimmed.startsWith('//')) {
+      if (current !== null && current.inBody) {
+        if (current.bodyBlankBuffer > 0) {
+          current = finishCurrent(current, lines, requests)
+          comments.push(index)
+          continue
+        }
+        appendBodyLine(current, index, line)
+        continue
+      }
+      comments.push(index)
+      continue
+    }
+
+    if (current === null) {
+      if (trimmed === '') continue
+      const variableMatch = VARIABLE_PATTERN.exec(line)
+      if (variableMatch !== null) {
+        const name = variableMatch[1] ?? ''
+        const value = stripQuotes(variableMatch[2] ?? '')
+        variables.push({ name, value, line: index })
+        parameters[name] = value
+        continue
+      }
+      const requestMatch = METHOD_PATTERN.exec(line)
+      if (requestMatch !== null) {
+        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
+        pendingName = null
+        continue
+      }
+      if (/^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s*$/iu.test(line)) {
+        errors.push({ line: index, message: 'Request line is missing a URL' })
+      }
+      continue
+    }
+
+    if (!current.inBody) {
+      if (trimmed === '') {
+        current.inBody = true
+        continue
+      }
+      const headerMatch = HEADER_PATTERN.exec(line)
+      if (headerMatch !== null) {
+        current.headers.push({ key: headerMatch[1] ?? '', value: headerMatch[2] ?? '', line: index })
+        current.lastContentLine = index
+        continue
+      }
+      const requestMatch = METHOD_PATTERN.exec(line)
+      if (requestMatch !== null) {
+        current = finishCurrent(current, lines, requests)
+        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
+        pendingName = null
+        continue
+      }
+      const variableMatch = VARIABLE_PATTERN.exec(line)
+      if (variableMatch !== null) {
+        current = finishCurrent(current, lines, requests)
+        const name = variableMatch[1] ?? ''
+        const value = stripQuotes(variableMatch[2] ?? '')
+        variables.push({ name, value, line: index })
+        parameters[name] = value
+        continue
+      }
+      current.inBody = true
+      appendBodyLine(current, index, line)
+      continue
+    }
+
+    // Body phase: decide whether the line terminates the current request block.
+    if (trimmed === '') {
+      current.bodyBlankBuffer += 1
+      continue
+    }
+
+    const bodyEndsBlock = current.lastBodyLine.endsWith('}') || current.lastBodyLine.endsWith(']')
+    const atBoundary = current.bodyBlankBuffer > 0 || current.bodyLines.length === 0 || bodyEndsBlock
+    if (atBoundary) {
+      const requestMatch = METHOD_PATTERN.exec(line)
+      if (requestMatch !== null && !/^\s+/u.test(line)) {
+        current = finishCurrent(current, lines, requests)
+        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
+        pendingName = null
+        continue
+      }
+      const variableMatch = VARIABLE_PATTERN.exec(line)
+      if (variableMatch !== null) {
+        current = finishCurrent(current, lines, requests)
+        const name = variableMatch[1] ?? ''
+        const value = stripQuotes(variableMatch[2] ?? '')
+        variables.push({ name, value, line: index })
+        parameters[name] = value
+        continue
+      }
+    }
+    appendBodyLine(current, index, line)
+  }
+
+  finishCurrent(current, lines, requests)
+  return { variables, parameters, requests, comments, separators, errors }
+}
+
+/**
+ * Convert a parsed HTTP-file request into the regular RequestDefinition used by the host.
+ * @param request - Parsed request block.
+ * @returns A request definition with no auth and raw body.
+ */
+export function httpFileRequestToDefinition(request: HttpFileRequest): RequestDefinition {
+  const definition = createEmptyRequest(request.name)
+  definition.method = request.method
+  definition.url = request.url
+  definition.headers = request.headers.map((header, index) => ({
+    id: `http-file-header-${String(index)}`,
+    key: header.key,
+    value: header.value,
+    description: '',
+    enabled: true,
+  }))
+  if (request.body !== '') {
+    definition.body = {
+      ...definition.body,
+      mode: 'raw',
+      raw: request.body,
+      rawLanguage: request.bodyLanguage === 'json' ? 'json' : 'text',
+    }
+  }
+  definition.auth = { type: 'none', params: {} }
+  return definition
+}

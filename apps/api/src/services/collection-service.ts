@@ -63,6 +63,8 @@ export class CollectionService {
       workspaceId: input.workspaceId,
       name: input.name,
       description: input.description,
+      kind: input.kind,
+      content: input.kind === 'http' ? input.content : '',
       auth: input.auth ?? authConfigSchema.parse({}),
       variables: input.variables,
       scripts: input.scripts ?? requestScriptsSchema.parse({}),
@@ -76,10 +78,14 @@ export class CollectionService {
   /** Update collection metadata, auth, variables or scripts. */
   update(id: CollectionId, input: CollectionUpdateInput): Collection {
     const current = this.#repo.getCollection(id)
+    if (current.kind === 'folder' && input.content !== undefined) {
+      throw new BadRequestError('Only HTTP file collections store text content')
+    }
     const next: Collection = {
       ...current,
       name: input.name ?? current.name,
       description: input.description ?? current.description,
+      content: input.content ?? current.content,
       auth: input.auth ?? current.auth,
       variables: input.variables ?? current.variables,
       scripts: input.scripts ?? current.scripts,
@@ -152,7 +158,8 @@ export class CollectionService {
 
   /** Create a folder inside a collection or under another folder of the same collection. */
   createFolder(input: FolderCreateInput): Folder {
-    this.#repo.getCollection(input.collectionId)
+    const collection = this.#repo.getCollection(input.collectionId)
+    if (collection.kind !== 'folder') throw new BadRequestError('Folders are only supported in folder collections')
     if (input.parentFolderId !== null) this.#assertFolderInCollection(input.parentFolderId, input.collectionId)
     const now = new Date().toISOString()
     const folder: Folder = {
@@ -272,7 +279,8 @@ export class CollectionService {
 
   /** Create a saved request in a collection or folder. */
   createRequest(input: RequestCreateInput): SavedRequest {
-    this.#repo.getCollection(input.collectionId)
+    const collection = this.#repo.getCollection(input.collectionId)
+    if (collection.kind !== 'folder') throw new BadRequestError('Saved requests are only supported in folder collections')
     if (input.folderId !== null) this.#assertFolderInCollection(input.folderId, input.collectionId)
     const definition = requestDefinitionSchema.parse(input)
     const placement = {

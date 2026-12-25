@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import {
   AUTH_TYPES,
+  BadRequestError,
   ImportError,
   RAW_LANGUAGES,
   authConfigSchema,
@@ -530,6 +531,9 @@ export class TransferService {
   /** Export one collection in Postman v2.1 JSON format. */
   exportCollection(collectionId: CollectionId): TextExport {
     const collection = this.#collectionRepo.getCollection(collectionId)
+    if (collection.kind !== 'folder') {
+      throw new BadRequestError('Only folder collections can be exported as Postman collections')
+    }
     const folders = this.#collectionRepo.listFolders(collection.id)
     const requests = this.#collectionRepo.listRequestsByCollection(collection.id)
     const buildItems = (parentFolderId: string | null): unknown[] => {
@@ -604,6 +608,8 @@ export class TransferService {
         workspaceId: input.workspaceId,
         name: collectionData.info.name,
         description: typeof collectionData.description === 'string' ? collectionData.description : '',
+        kind: 'folder',
+        content: '',
         auth: inheritedCollectionAuth ?? { type: 'none', params: {} },
         variables,
         scripts: collectionScripts,

@@ -21,6 +21,7 @@ import {
   folderUpdateSchema,
   historyClearSchema,
   historyIdSchema,
+  httpFileSendSchema,
   requestCreateSchema,
   requestIdSchema,
   requestUpdateSchema,
@@ -195,6 +196,9 @@ export function createApiRouter(app: Application): Router {
   ))
   register('POST', '/api/http/raw-request', ctx => app.services.http.previewRawRequest(
     validateInput(sendRequestSchema, ctx.body, 'request'),
+  ))
+  register('POST', '/api/http-file/send', async ctx => app.services.httpFiles.send(
+    validateInput(httpFileSendSchema, ctx.body, 'httpFileSend'),
   ))
   register('POST', '/api/codegen', ctx => app.services.codegen.generate(
     validateInput(codegenSchema, ctx.body, 'codegen'),

@@ -29,7 +29,7 @@ import {
   type ViewTabState,
 } from './model.js'
 import type { CollectionId, EnvironmentId, FolderId, HistoryId, RequestId } from './brand.js'
-import type { Workspace, Collection, Folder, SavedRequest, Environment, HistoryRecord, HistorySummary, CookieRecord, WorkspaceTab, AppSnapshot } from './model.js'
+import type { Workspace, Collection, Folder, SavedRequest, Environment, HistoryRecord, HistorySummary, CookieRecord, WorkspaceTab, HttpFileTabState, AppSnapshot } from './model.js'
 
 /** Uniform response envelope for every JSON endpoint. */
 export type ApiEnvelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } }
@@ -53,6 +53,8 @@ export const collectionCreateSchema = z.object({
   workspaceId: workspaceIdSchema,
   name: z.string().trim().min(1).max(200),
   description: z.string().max(20000).default(''),
+  kind: z.enum(['folder', 'http']).default('folder'),
+  content: z.string().max(2_000_000).default(''),
   auth: authConfigSchema.optional(),
   variables: z.array(variableRowSchema).default([]),
   scripts: requestScriptsSchema.optional(),
@@ -63,6 +65,7 @@ export type CollectionCreateInput = z.infer<typeof collectionCreateSchema>
 export const collectionUpdateSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(20000).optional(),
+  content: z.string().max(2_000_000).optional(),
   auth: authConfigSchema.optional(),
   variables: z.array(variableRowSchema).optional(),
   scripts: requestScriptsSchema.optional(),
@@ -142,11 +145,21 @@ export const viewTabStateSchema: z.ZodType<ViewTabState> = z.object({
   environmentId: z.string().min(1).transform(value => value as EnvironmentId).nullable(),
 })
 
+/** HTTP-file collection tab schema used inside saved UI state. */
+export const httpFileTabStateSchema: z.ZodType<HttpFileTabState> = z.object({
+  id: z.string().min(1),
+  kind: z.literal('httpFile'),
+  title: z.string(),
+  collectionId: z.string().min(1).transform(value => value as CollectionId),
+  draft: z.string(),
+  dirty: z.boolean(),
+})
+
 /** Saved UI state schema. */
 export const workspaceUiStateSchema: z.ZodType<WorkspaceUiState> = z.object({
   activeEnvironmentId: z.string().min(1).transform(value => value as EnvironmentId).nullable(),
   activeTabId: z.string().nullable(),
-  tabs: z.array(z.union([requestTabStateSchema, viewTabStateSchema])),
+  tabs: z.array(z.union([requestTabStateSchema, viewTabStateSchema, httpFileTabStateSchema])),
   sidebarWidth: z.number().min(180).max(800),
   sidebarCollapsed: z.boolean().default(false),
   responseSplit: z.number().min(10).max(90),
@@ -161,8 +174,19 @@ export const sendRequestSchema = z.object({
   collectionId: collectionIdSchema.nullable().default(null),
   environmentId: environmentIdSchema.nullable().default(null),
   requestId: z.string().min(1).transform(value => value as RequestId).nullable().default(null),
+  localVariables: z.record(z.string(), z.string()).optional(),
 })
 export type SendRequestInput = z.infer<typeof sendRequestSchema>
+
+/** Send one request parsed from an HTTP-file collection. */
+export const httpFileSendSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  collectionId: collectionIdSchema,
+  requestIndex: z.number().int().min(0),
+  environmentId: environmentIdSchema.nullable().default(null),
+  content: z.string().max(2_000_000).optional(),
+})
+export type HttpFileSendInput = z.infer<typeof httpFileSendSchema>
 
 /** Send-request response. */
 export interface SendRequestResult {

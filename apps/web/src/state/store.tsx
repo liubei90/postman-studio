@@ -26,6 +26,7 @@ import {
   type HttpResponseData,
   type RequestDefinition,
   type RequestTabState,
+  type HttpFileTabState,
   type SavedRequest,
   type SendRequestResult,
   type ViewTabState,
@@ -63,12 +64,16 @@ export interface AppStore {
   ui: WorkspaceUiState
   activeTab: WorkspaceTab | null
   responses: Record<string, HttpResponseData>
+  httpFileResponses: Record<string, Record<string, HttpResponseData>>
   sending: Record<string, boolean>
   toasts: ToastItem[]
   consoleOpen: boolean
   setUi: (patch: Partial<WorkspaceUiState>) => void
   setUiUpdater: (updater: (ui: WorkspaceUiState) => WorkspaceUiState) => void
   updateRequestDraft: (tabId: string, updater: (draft: RequestDefinition) => RequestDefinition) => void
+  updateHttpFileDraft: (tabId: string, draft: string) => void
+  saveHttpFileTab: (tabId: string) => Promise<boolean>
+  setHttpFileResponse: (tabId: string, requestKey: string, response: HttpResponseData | null) => void
   setResponse: (tabId: string, response: HttpResponseData | null) => void
   openRequest: (requestId: RequestId) => void
   openCollection: (collectionId: CollectionId) => void
@@ -137,6 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [data, setData] = useState<AppData | null>(null)
   const [ui, setUiState] = useState<WorkspaceUiState>(() => defaultUiState())
   const [responses, setResponses] = useState<Record<string, HttpResponseData>>({})
+  const [httpFileResponses, setHttpFileResponses] = useState<Record<string, Record<string, HttpResponseData>>>({})
   const [sending, setSending] = useState<Record<string, boolean>>({})
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [consoleOpen, setConsoleOpenState] = useState(false)
@@ -267,6 +273,29 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     }))
   }, [applyUi])
 
+  const updateHttpFileDraft = useCallback((tabId: string, draft: string): void => {
+    applyUi(previous => ({
+      ...previous,
+      tabs: previous.tabs.map(tab => (
+        tab.id === tabId && tab.kind === 'httpFile'
+          ? { ...tab, draft, dirty: true }
+          : tab
+      )),
+    }))
+  }, [applyUi])
+
+  const setHttpFileResponse = useCallback((tabId: string, requestKey: string, response: HttpResponseData | null): void => {
+    setHttpFileResponses((previous) => {
+      const current = previous[tabId] ?? {}
+      if (response === null) {
+        const remaining = omitKey(current, requestKey)
+        if (Object.keys(remaining).length === 0) return omitKey(previous, tabId)
+        return { ...previous, [tabId]: remaining }
+      }
+      return { ...previous, [tabId]: { ...current, [requestKey]: response } }
+    })
+  }, [])
+
   const setResponse = useCallback((tabId: string, response: HttpResponseData | null): void => {
     setResponses((previous) => {
       if (response === null) return omitKey(previous, tabId)
@@ -298,9 +327,23 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const openCollection = useCallback((collectionId: CollectionId): void => {
     const collection = dataRef.current?.collections.find(candidate => candidate.id === collectionId)
     if (collection === undefined) return
-    const existing = uiRef.current.tabs.find(tab => tab.kind === 'collection' && tab.collectionId === collectionId)
+    const existing = uiRef.current.tabs.find(tab => (
+      (tab.kind === 'collection' || tab.kind === 'httpFile') && tab.collectionId === collectionId
+    ))
     if (existing !== undefined) {
       applyUi(previous => ({ ...previous, activeTabId: existing.id }))
+      return
+    }
+    if (collection.kind === 'http') {
+      const tab: HttpFileTabState = {
+        id: newId(),
+        kind: 'httpFile',
+        title: collection.name,
+        collectionId: collection.id,
+        draft: collection.content,
+        dirty: false,
+      }
+      applyUi(previous => ({ ...previous, tabs: [...previous.tabs, tab], activeTabId: tab.id }))
       return
     }
     const tab: ViewTabState = {
@@ -398,15 +441,18 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
       return { ...previous, tabs, activeTabId }
     })
     setResponses(previous => omitKey(previous, tabId))
+    setHttpFileResponses(previous => omitKey(previous, tabId))
   }, [applyUi])
 
   const closeOtherTabs = useCallback((keepTabId: string): void => {
     applyUi(previous => ({ ...previous, tabs: previous.tabs.filter(tab => tab.id === keepTabId), activeTabId: keepTabId }))
+    setHttpFileResponses(previous => (keepTabId in previous ? { [keepTabId]: previous[keepTabId] ?? {} } : {}))
   }, [applyUi])
 
   const closeAllTabs = useCallback((): void => {
     applyUi(previous => ({ ...previous, tabs: [], activeTabId: null }))
     setResponses({})
+    setHttpFileResponses({})
   }, [applyUi])
 
   const sendRequestTab = useCallback(async (tabId: string): Promise<void> => {
@@ -470,6 +516,35 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         return true
       }
       toast(t('toast.requestSaved'), 'success')
+      return true
+    }
+    catch (error) {
+      toast(errorMessage(error), 'error')
+      return false
+    }
+  }, [applyUi, refresh, toast])
+
+  const saveHttpFileTab = useCallback(async (tabId: string): Promise<boolean> => {
+    const tab = uiRef.current.tabs.find(candidate => candidate.id === tabId)
+    if (tab === undefined || tab.kind !== 'httpFile') return false
+    try {
+      await api.patch('/api/collections/' + tab.collectionId, { content: tab.draft })
+      applyUi(previous => ({
+        ...previous,
+        tabs: previous.tabs.map(candidate => (
+          candidate.id === tabId && candidate.kind === 'httpFile'
+            ? { ...candidate, dirty: false }
+            : candidate
+        )),
+      }))
+      try {
+        await refresh()
+      }
+      catch (error) {
+        toast(errorMessage(error), 'error')
+        return true
+      }
+      toast(t('toast.httpFileSaved'), 'success')
       return true
     }
     catch (error) {
@@ -543,6 +618,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
       setData(nextData)
       setUiState(snapshot.ui)
       setResponses({})
+      setHttpFileResponses({})
       setSending({})
       toast(t('toast.workspaceSwitched'), 'success')
     }
@@ -562,12 +638,16 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     ui,
     activeTab,
     responses,
+    httpFileResponses,
     sending,
     toasts,
     consoleOpen,
     setUi,
     setUiUpdater,
     updateRequestDraft,
+    updateHttpFileDraft,
+    saveHttpFileTab,
+    setHttpFileResponse,
     setResponse,
     openRequest,
     openCollection,
@@ -588,8 +668,9 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     setConsoleOpen,
     switchWorkspace,
   }), [
-    loading, loadError, data, ui, activeTab, responses, sending, toasts, consoleOpen,
-    setUi, setUiUpdater, updateRequestDraft, setResponse, openRequest, openCollection, openNewRequest,
+    loading, loadError, data, ui, activeTab, responses, httpFileResponses, sending, toasts, consoleOpen,
+    setUi, setUiUpdater, updateRequestDraft, updateHttpFileDraft, saveHttpFileTab, setHttpFileResponse,
+    setResponse, openRequest, openCollection, openNewRequest,
     openEnvironment, openRunner, openHistoryEntry, closeTab, closeOtherTabs, closeAllTabs,
     sendRequestTab, saveRequestTab, saveRequestTabAs, refresh, run, toast, dismissToast,
     setConsoleOpen, switchWorkspace,

@@ -27,6 +27,7 @@ import { CodegenService } from './services/codegen-service.js'
 import { CollectionService } from './services/collection-service.js'
 import { EnvironmentService } from './services/environment-service.js'
 import { HttpService } from './services/http-service.js'
+import { HttpFileService } from './services/http-file-service.js'
 import { RunnerService } from './services/runner-service.js'
 import { TransferService } from './services/transfer-service.js'
 import { WorkspaceService } from './services/workspace-service.js'
@@ -46,6 +47,7 @@ export interface AppServices {
   collections: CollectionService
   environments: EnvironmentService
   http: HttpService
+  httpFiles: HttpFileService
   transfer: TransferService
   codegen: CodegenService
   runner: RunnerService
@@ -87,6 +89,7 @@ export function createApplication(config: HostConfig): Application {
     history: repos.history,
     cookies: repos.cookies,
   })
+  const httpFileService = new HttpFileService(repos.collections, httpService)
   const transferService = new TransferService(collectionService, repos.collections, environmentService, repos.environments)
   const codegenService = new CodegenService(httpService)
   const runnerService = new RunnerService(repos.collections, httpService)
@@ -95,6 +98,7 @@ export function createApplication(config: HostConfig): Application {
     collections: collectionService,
     environments: environmentService,
     http: httpService,
+    httpFiles: httpFileService,
     transfer: transferService,
     codegen: codegenService,
     runner: runnerService,

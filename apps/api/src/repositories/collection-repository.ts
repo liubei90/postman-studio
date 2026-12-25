@@ -35,6 +35,8 @@ const collectionRowSchema = z.object({
   workspace_id: z.string(),
   name: z.string(),
   description: z.string(),
+  kind: z.enum(['folder', 'http']),
+  content: z.string(),
   auth_json: z.string(),
   variables_json: z.string(),
   scripts_json: z.string(),
@@ -77,7 +79,7 @@ const requestRowSchema = z.object({
 const idRowSchema = z.object({ id: z.string() })
 const maxOrderRowSchema = z.object({ max_order: z.number().nullable() })
 
-const COLLECTION_COLUMNS = 'id, workspace_id, name, description, auth_json, variables_json, scripts_json, sort_order, created_at, updated_at'
+const COLLECTION_COLUMNS = 'id, workspace_id, name, description, kind, content, auth_json, variables_json, scripts_json, sort_order, created_at, updated_at'
 const FOLDER_COLUMNS = 'id, collection_id, parent_folder_id, name, description, sort_order, created_at, updated_at'
 const REQUEST_COLUMNS = 'id, collection_id, folder_id, name, description, method, url, params_json, path_variables_json, headers_json, body_json, auth_json, scripts_json, settings_json, sort_order, created_at, updated_at'
 
@@ -109,12 +111,14 @@ export class CollectionRepository {
   /** Insert a collection row. */
   createCollection(collection: Collection): Collection {
     this.#db
-      .prepare(`INSERT INTO collections (${COLLECTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT INTO collections (${COLLECTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         collection.id,
         collection.workspaceId,
         collection.name,
         collection.description,
+        collection.kind,
+        collection.content,
         stringifyJson(collection.auth),
         stringifyJson(collection.variables),
         stringifyJson(collection.scripts),
@@ -130,12 +134,13 @@ export class CollectionRepository {
     this.#db
       .prepare(
         `UPDATE collections
-         SET name = ?, description = ?, auth_json = ?, variables_json = ?, scripts_json = ?, sort_order = ?, updated_at = ?
+         SET name = ?, description = ?, content = ?, auth_json = ?, variables_json = ?, scripts_json = ?, sort_order = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
         collection.name,
         collection.description,
+        collection.content,
         stringifyJson(collection.auth),
         stringifyJson(collection.variables),
         stringifyJson(collection.scripts),
@@ -401,6 +406,8 @@ export class CollectionRepository {
       workspaceId: brand<string, 'WorkspaceId'>(row.workspace_id),
       name: row.name,
       description: row.description,
+      kind: row.kind,
+      content: row.content,
       auth: parseJsonValue<AuthConfig>(row.auth_json, authConfigSchema, 'collections.auth_json'),
       variables: parseJsonValue<VariableRow[]>(row.variables_json, z.array(variableRowSchema), 'collections.variables_json'),
       scripts: parseJsonValue<RequestScripts>(row.scripts_json, requestScriptsSchema, 'collections.scripts_json'),

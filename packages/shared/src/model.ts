@@ -232,12 +232,17 @@ export interface Workspace {
   updatedAt: string
 }
 
-/** A collection groups folders, requests, collection variables and scripts. */
+/** A collection is either a folder tree or a text-based HTTP file. */
+export type CollectionKind = 'folder' | 'http'
+
+/** A collection groups folders, requests, collection variables and scripts, or stores HTTP file text. */
 export interface Collection {
   id: CollectionId
   workspaceId: WorkspaceId
   name: string
   description: string
+  kind: CollectionKind
+  content: string
   auth: AuthConfig
   variables: VariableRow[]
   scripts: RequestScripts
@@ -443,8 +448,18 @@ export interface ViewTabState {
   environmentId: EnvironmentId | null
 }
 
+/** Tab holding an editable HTTP-file collection. */
+export interface HttpFileTabState {
+  id: string
+  kind: 'httpFile'
+  title: string
+  collectionId: CollectionId
+  draft: string
+  dirty: boolean
+}
+
 /** Tab persisted in workspace UI state. */
-export type WorkspaceTab = RequestTabState | ViewTabState
+export type WorkspaceTab = RequestTabState | ViewTabState | HttpFileTabState
 
 /** Persisted layout and tab state for one workspace. */
 export interface WorkspaceUiState {

@@ -193,7 +193,7 @@ export class HttpService {
       iteration: options.iteration ?? 0,
       iterationCount: options.iterationCount ?? 1,
       iterationData: options.iterationData ?? {},
-    })
+    }, input.localVariables)
     const startedAt = Date.now()
     let variablesChanged = false
     let consoleLogs: ScriptConsoleEntry[] = []
@@ -336,6 +336,7 @@ export class HttpService {
     environmentId: EnvironmentId | null,
     appSettings: AppSettings,
     iteration: { iteration: number; iterationCount: number; iterationData: Record<string, string> },
+    localVariables?: Record<string, string>,
   ): RequestContext {
     this.#workspaces.get(workspaceId)
     const collection = collectionId === null ? null : this.#collections.getCollection(collectionId)
@@ -356,7 +357,7 @@ export class HttpService {
       globals,
       appSettings,
       workRequest: structuredClone(request),
-      localVariables: new Map(),
+      localVariables: new Map(Object.entries(localVariables ?? {})),
       iterationData: { ...iteration.iterationData },
       iteration: iteration.iteration,
       iterationCount: iteration.iterationCount,

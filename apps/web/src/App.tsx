@@ -8,6 +8,7 @@ import { Welcome } from './components/Welcome'
 import { RequestWorkspace } from './components/RequestWorkspace'
 import { EnvironmentEditor } from './components/EnvironmentEditor'
 import { CollectionEditor } from './components/CollectionEditor'
+import { HttpFileEditor } from './components/HttpFileEditor'
 import { RunnerView } from './components/RunnerView'
 import { ConsoleDrawer } from './components/ConsoleDrawer'
 import { Toasts } from './components/Toasts'
@@ -117,6 +118,9 @@ export function App(): ReactNode {
     }
     if (activeTab.kind === 'collection') {
       return <CollectionEditor key={activeTab.id} tab={activeTab} />
+    }
+    if (activeTab.kind === 'httpFile') {
+      return <HttpFileEditor key={activeTab.id} tab={activeTab} />
     }
     if (activeTab.kind === 'request') {
       return <RequestWorkspace key={activeTab.id} tab={activeTab} onOpenCookies={() => { setCookiesOpen(true) }} />

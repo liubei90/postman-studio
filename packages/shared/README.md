@@ -9,6 +9,7 @@
 - `src/model.ts`:请求/集合/文件夹/环境/历史/Cookie/响应/设置的类型与 Zod schema,包含所有默认值、HTTP 方法、认证与 Body 枚举。
 - `src/api.ts`:HTTP 端点输入 schema、响应 DTO(`AppSnapshot`、`SendRequestResult`、`RunnerResult`、`CollectionImportResult` 等)以及 `ApiEnvelope`。
 - `src/http.ts`、`src/factory.ts`:Content-Type 映射、大小格式化、请求与设置默认工厂。
+- `src/http-file.ts`:`.http` 文本集合解析器、默认模板与请求定义转换;Host 执行与 Web 内联按钮共用。
 
 ## 约定
 
