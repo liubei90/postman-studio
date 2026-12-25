@@ -12,8 +12,8 @@
     "node": ">=24.9.0"
   },
   "scripts": {
-    "build": "tsc -p packages/shared/tsconfig.json && tsc -p packages/devkit-repo/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/web/tsconfig.build.json && node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts && tsx scripts/check-built-exports.ts && tsc -p tsconfig.artifacts.json",
-    "build:artifacts": "tsc -p packages/shared/tsconfig.json && tsc -p packages/devkit-repo/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/web/tsconfig.build.json && node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts",
+    "build": "tsc -p packages/shared/tsconfig.json && tsc -p packages/devkit-repo/tsconfig.json && tsc -p apps/api/tsconfig.build.json && tsc -p apps/web/tsconfig.build.json && node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts && tsx scripts/check-built-exports.ts && tsc -p tsconfig.artifacts.json",
+    "build:artifacts": "tsc -p packages/shared/tsconfig.json && tsc -p packages/devkit-repo/tsconfig.json && tsc -p apps/api/tsconfig.build.json && tsc -p apps/web/tsconfig.build.json && node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts",
     "build:check": "tsx scripts/check-built-exports.ts && tsc -p tsconfig.artifacts.json",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "lint": "tsx scripts/run-oxlint.ts .",
