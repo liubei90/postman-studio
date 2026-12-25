@@ -3,6 +3,7 @@ import {
   Braces,
   ChevronDown,
   Cookie,
+  FileCode2,
   Globe2,
   Save,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { CodeModal } from './CodeModal'
 import { KeyValueEditor } from './KeyValueEditor'
 import { ParamsEditor } from './ParamsEditor'
 import { RequestSettingsEditor } from './RequestSettingsEditor'
+import { RawRequestModal } from './RawRequestModal'
 import { ResponsePane } from './ResponsePane'
 import { SaveRequestModal } from './SaveRequestModal'
 import { ScriptEditor } from './ScriptEditor'
@@ -57,6 +59,7 @@ export function RequestWorkspace({ tab, onOpenCookies }: RequestWorkspaceProps):
   const [saveMenuOpen, setSaveMenuOpen] = useState(false)
   const [saveModal, setSaveModal] = useState<{ initialName: string } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
+  const [rawRequestOpen, setRawRequestOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
   const saveMenuRef = useRef<HTMLDivElement>(null)
   const splitRef = useRef<HTMLDivElement>(null)
@@ -229,7 +232,7 @@ export function RequestWorkspace({ tab, onOpenCookies }: RequestWorkspaceProps):
       <div className="pm-request-body">
         <div ref={splitRef} className="pm-split" data-layout={ui.responseLayout}>
           <div className="pm-request-pane" style={{ flex: `${100 - ui.responseSplit} 1 0%` }}>
-            <UrlBar tab={tab} onOpenCode={() => { setCodeOpen(true) }} />
+            <UrlBar tab={tab} onOpenCode={() => { setCodeOpen(true) }} onOpenRawRequest={() => { setRawRequestOpen(true) }} />
             <div className="pm-request-subtabs" role="tablist" aria-label={t('request.settings')}>
               {tabDefs.map(item => (
                 <button
@@ -272,6 +275,15 @@ export function RequestWorkspace({ tab, onOpenCookies }: RequestWorkspaceProps):
           <button
             type="button"
             className="pm-icon-btn"
+            title={t('rawRequest.title')}
+            aria-label={t('rawRequest.title')}
+            onClick={() => { setRawRequestOpen(true) }}
+          >
+            <FileCode2 size={17} />
+          </button>
+          <button
+            type="button"
+            className="pm-icon-btn"
             title={t('code.title')}
             aria-label={t('code.title')}
             onClick={() => { setCodeOpen(true) }}
@@ -297,6 +309,15 @@ export function RequestWorkspace({ tab, onOpenCookies }: RequestWorkspaceProps):
           initialCollectionId={tab.collectionId}
           initialFolderId={tab.folderId}
           onClose={() => { setSaveModal(null) }}
+        />
+      )}
+      {rawRequestOpen && (
+        <RawRequestModal
+          request={draft}
+          collectionId={tab.collectionId}
+          environmentId={ui.activeEnvironmentId}
+          requestId={tab.requestId}
+          onClose={() => { setRawRequestOpen(false) }}
         />
       )}
       {codeOpen && (

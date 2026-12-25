@@ -3,10 +3,8 @@
  * scripts and history. All network traffic for the product originates here.
  */
 
-import { Blob } from 'node:buffer'
 import {
   Agent,
-  FormData as UndiciFormData,
   Headers as UndiciHeaders,
   ProxyAgent,
   fetch as undiciFetch,
@@ -34,6 +32,7 @@ import {
   type RedirectStep,
   type RequestBody,
   type RequestDefinition,
+  type RawHttpRequest,
   type RequestId,
   type ResponseCookie,
   type ScriptConsoleEntry,
@@ -77,7 +76,7 @@ export type ResolvedBody =
   | { kind: 'none' }
   | { kind: 'text'; text: string }
   | { kind: 'binary'; bytes: Uint8Array }
-  | { kind: 'form-data'; parts: ResolvedFormPart[] }
+  | { kind: 'form-data'; parts: ResolvedFormPart[]; boundary: string }
 
 /** A fully variable-resolved outgoing request; also consumed by the code generator. */
 export interface ResolvedRequest {
@@ -135,6 +134,7 @@ interface FetchOutcome {
   durationMs: number
   redirects: RedirectStep[]
   sent: { method: string; url: string; headers: HeaderPair[]; bodyBytes: number }
+  rawRequest: RawHttpRequest | null
   error: string | null
 }
 
@@ -243,6 +243,7 @@ export class HttpService {
         headers: outcome.sent.headers,
         bodyBytes: outcome.sent.bodyBytes,
       },
+      rawRequest: outcome.rawRequest,
       status: outcome.status,
       statusText: outcome.statusText,
       protocol: null,
@@ -300,6 +301,28 @@ export class HttpService {
       iterationData: {},
     })
     return this.#buildResolvedRequest(ctx)
+  }
+
+  /**
+   * Build the wire-level request preview for the current request without sending it or running
+   * scripts. Variables, collection/request auth and the active cookie jar are resolved.
+   * @param input - Request and scope ids.
+   * @returns The raw HTTP request preview.
+   */
+  previewRawRequest(input: SendRequestInput): RawHttpRequest {
+    const appSettings = this.#workspaces.getSettings()
+    const ctx = this.#loadContext(input.workspaceId, input.request, input.collectionId, input.environmentId, appSettings, {
+      iteration: 0,
+      iterationCount: 0,
+      iterationData: {},
+    })
+    const resolved = this.#buildResolvedRequest(ctx)
+    const headers = resolved.headers.map(header => ({ ...header }))
+    if (headerValue(headers, 'cookie') === undefined && ctx.workRequest.settings.sendCookies) {
+      const jarHeader = cookieHeaderForUrl(this.#cookies.list(ctx.workspaceId), new URL(resolved.url))
+      if (jarHeader !== undefined) upsertHeader(headers, 'Cookie', jarHeader)
+    }
+    return buildRawHttpRequest(resolved.method, resolved.url, headers, resolved.body)
   }
 
   /** Load repositories into a mutable execution context. */
@@ -472,6 +495,7 @@ export class HttpService {
     applyAuth(effectiveAuth, url, headers, ctx.scopes)
     if (headerValue(headers, 'user-agent') === undefined) upsertHeader(headers, 'User-Agent', 'PostmanRuntime/7.43.0')
     if (headerValue(headers, 'accept') === undefined) upsertHeader(headers, 'Accept', '*/*')
+    if (headerValue(headers, 'accept-encoding') === undefined) upsertHeader(headers, 'Accept-Encoding', 'gzip, deflate')
     return {
       method: request.method.toUpperCase(),
       url: url.toString(),
@@ -507,6 +531,24 @@ export class HttpService {
     const cookieJar = this.#cookies.list(workspaceId)
     const hasExplicitCookie = headerValue(resolved.headers, 'cookie') !== undefined
     let explicitCookieAllowed = hasExplicitCookie
+    const initialHeaders = resolved.headers
+      .filter(header => header.key.toLowerCase() !== 'cookie' || hasExplicitCookie)
+      .map(header => ({ ...header }))
+    const initialCookie = headerValue(initialHeaders, 'cookie')
+    if (initialCookie !== undefined) {
+      upsertHeader(initialHeaders, 'Cookie', initialCookie)
+    }
+    else if (settings.sendCookies) {
+      const jarHeader = cookieHeaderForUrl(cookieJar, new URL(initialUrl))
+      if (jarHeader !== undefined) upsertHeader(initialHeaders, 'Cookie', jarHeader)
+    }
+    let rawRequest: RawHttpRequest | null = null
+    try {
+      rawRequest = buildRawHttpRequest(resolved.method, initialUrl, initialHeaders, resolved.body)
+    }
+    catch (_invalidUrl) {
+      rawRequest = null
+    }
     try {
       dispatcher = createDispatcher(settings.strictSSL, appSettings.proxyUrl)
       let currentUrl = new URL(resolved.url)
@@ -527,6 +569,10 @@ export class HttpService {
         const hopBody = createFetchBody(body)
         const fetchHeaders = new UndiciHeaders()
         for (const header of hopHeaders) fetchHeaders.append(header.key, header.value)
+        if (hop === 0 && !sent) {
+          sentHeaders = hopHeaders.map(header => ({ ...header }))
+          sent = true
+        }
         const response = await undiciFetch(currentUrl.toString(), {
           method,
           headers: fetchHeaders,
@@ -535,17 +581,15 @@ export class HttpService {
           signal: controller.signal,
           dispatcher,
         })
-        if (hop === 0 && !sent) {
-          sentHeaders = hopHeaders
-          sent = true
-        }
         const status = response.status
         const location = response.headers.get('location')
         if (settings.followRedirects && isRedirect(status) && location !== null) {
           if (hop >= settings.maxRedirects) {
             await response.body?.cancel()
             const message = `Exceeded maximum redirects (${String(settings.maxRedirects)})`
-            return this.#errorOutcome(message, method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects)
+            return this.#errorOutcome(
+              message, method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects, rawRequest,
+            )
           }
           redirects.push({ status, statusText: response.statusText, url: currentUrl.toString(), location })
           await response.body?.cancel()
@@ -554,7 +598,7 @@ export class HttpService {
             nextUrl = new URL(location, currentUrl)
           }
           catch (_badLocation) {
-            return this.#errorOutcome(`Invalid redirect location: ${location}`, method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects)
+            return this.#errorOutcome(`Invalid redirect location: ${location}`, method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects, rawRequest)
           }
           const crossOrigin = nextUrl.origin !== currentUrl.origin
           const rewritesToGet = shouldRewriteToGet(status, method, settings.followOriginalHttpMethod)
@@ -600,14 +644,19 @@ export class HttpService {
           durationMs: Date.now() - startedAt,
           redirects,
           sent: { method: resolved.method, url: initialUrl, headers: sentHeaders, bodyBytes: resolved.bodyBytes },
+          rawRequest,
           error: null,
         }
       }
-      return this.#errorOutcome('Redirect loop ended unexpectedly', method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects)
+      return this.#errorOutcome(
+        'Redirect loop ended unexpectedly', method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects, rawRequest,
+      )
     }
     catch (error) {
       const message = describeFetchError(error, timeoutMs)
-      return this.#errorOutcome(message, resolved.method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects)
+      return this.#errorOutcome(
+        message, resolved.method, initialUrl, sentHeaders, resolved.bodyBytes, Date.now() - startedAt, redirects, rawRequest,
+      )
     }
     finally {
       if (timer !== undefined) clearTimeout(timer)
@@ -631,6 +680,7 @@ export class HttpService {
     bodyBytes: number,
     durationMs: number,
     redirects: RedirectStep[],
+    rawRequest: RawHttpRequest | null,
   ): FetchOutcome {
     return {
       status: 0,
@@ -644,6 +694,7 @@ export class HttpService {
       durationMs,
       redirects,
       sent: { method, url, headers, bodyBytes },
+      rawRequest,
       error: message,
     }
   }
@@ -662,6 +713,7 @@ export class HttpService {
         headers: [],
         bodyBytes: 0,
       },
+      rawRequest: null,
       status: 0,
       statusText: '',
       protocol: null,
@@ -906,7 +958,6 @@ function buildResolvedBody(
     }
     case 'form-data': {
       const parts: ResolvedFormPart[] = []
-      let length = 0
       for (const row of body.formData) {
         if (!row.enabled || row.key.trim() === '') continue
         const key = resolveVariables(row.key, scopes)
@@ -915,15 +966,19 @@ function buildResolvedBody(
           const fileName = row.fileName === '' ? 'file' : resolveVariables(row.fileName, scopes)
           const contentType = row.contentType === '' ? 'application/octet-stream' : row.contentType
           parts.push({ key, value: '', fileName, contentType, bytes })
-          length += bytes.byteLength
         }
         else {
           const value = resolveVariables(row.value, scopes)
           parts.push({ key, value, fileName: null, contentType: null, bytes: null })
-          length += Buffer.byteLength(value, 'utf8')
         }
       }
-      return { body: { kind: 'form-data', parts }, contentType: null, contentLength: length }
+      const boundary = `----PostmanStudioBoundary${newId().replaceAll('-', '')}`
+      const formBody: ResolvedBody = { kind: 'form-data', parts, boundary }
+      return {
+        body: formBody,
+        contentType: `multipart/form-data; boundary=${boundary}`,
+        contentLength: serializeMultipart(formBody).byteLength,
+      }
     }
     case 'binary': {
       const binary = body.binary
@@ -1021,8 +1076,31 @@ function upsertHeader(headers: HeaderPair[], key: string, value: string): void {
   headers.push({ key, value })
 }
 
-/** Convert a resolved body into a fresh fetch body value. */
-function createFetchBody(body: ResolvedBody): string | Uint8Array | UndiciFormData | undefined {
+/** Serialize multipart/form-data content with a deterministic boundary. */
+function serializeMultipart(body: Extract<ResolvedBody, { kind: 'form-data' }>): Uint8Array {
+  const chunks: Uint8Array[] = []
+  const pushText = (text: string): void => { chunks.push(Buffer.from(text, 'utf8')) }
+  const escapeQuotes = (value: string): string => value.replaceAll('"', '\\"')
+  for (const part of body.parts) {
+    pushText(`--${body.boundary}\r\n`)
+    if (part.bytes !== null) {
+      pushText(`Content-Disposition: form-data; name="${escapeQuotes(part.key)}"; filename="${escapeQuotes(part.fileName ?? 'file')}"\r\n`)
+      pushText(`Content-Type: ${part.contentType ?? 'application/octet-stream'}\r\n\r\n`)
+      chunks.push(part.bytes)
+      pushText('\r\n')
+    }
+    else {
+      pushText(`Content-Disposition: form-data; name="${escapeQuotes(part.key)}"\r\n\r\n`)
+      pushText(part.value)
+      pushText('\r\n')
+    }
+  }
+  pushText(`--${body.boundary}--\r\n`)
+  return new Uint8Array(Buffer.concat(chunks))
+}
+
+/** Convert a resolved body into a fetch body value. */
+function createFetchBody(body: ResolvedBody): string | Uint8Array | undefined {
   switch (body.kind) {
     case 'none':
       return undefined
@@ -1030,22 +1108,48 @@ function createFetchBody(body: ResolvedBody): string | Uint8Array | UndiciFormDa
       return body.text
     case 'binary':
       return body.bytes
-    case 'form-data': {
-      const form = new UndiciFormData()
-      for (const part of body.parts) {
-        if (part.bytes !== null) {
-          const blob = new Blob([part.bytes], { type: part.contentType ?? 'application/octet-stream' })
-          form.append(part.key, blob, part.fileName ?? 'file')
-        }
-        else {
-          form.append(part.key, part.value)
-        }
-      }
-      return form
-    }
+    case 'form-data':
+      return serializeMultipart(body)
     default:
       return undefined
   }
+}
+
+/** Build the wire-level text representation of an outgoing HTTP request. */
+function buildRawHttpRequest(method: string, url: string, headers: HeaderPair[], body: ResolvedBody): RawHttpRequest {
+  const parsed = new URL(url)
+  const payload = createFetchBody(body)
+  const headerNames = new Set(headers.map(header => header.key.toLowerCase()))
+  const finalHeaders: HeaderPair[] = []
+  if (!headerNames.has('host')) finalHeaders.push({ key: 'Host', value: parsed.host })
+  for (const header of headers) finalHeaders.push({ key: header.key, value: header.value })
+  let payloadLength = 0
+  if (payload !== undefined) {
+    payloadLength = typeof payload === 'string' ? Buffer.byteLength(payload, 'utf8') : payload.byteLength
+  }
+  if (payloadLength > 0 && !headerNames.has('content-length')) {
+    finalHeaders.push({ key: 'Content-Length', value: String(payloadLength) })
+  }
+  let bodyText = ''
+  let bodyEncoding: RawHttpRequest['bodyEncoding'] = 'none'
+  if (payload !== undefined) {
+    if (typeof payload === 'string') {
+      bodyText = payload
+      bodyEncoding = 'utf8'
+    }
+    else if (body.kind === 'form-data' && body.parts.every(part => part.bytes === null)) {
+      bodyText = Buffer.from(payload).toString('utf8')
+      bodyEncoding = 'utf8'
+    }
+    else {
+      bodyText = Buffer.from(payload).toString('base64')
+      bodyEncoding = 'base64'
+    }
+  }
+  const requestLine = `${method.toUpperCase()} ${parsed.pathname}${parsed.search} HTTP/1.1`
+  const headerText = finalHeaders.map(header => `${header.key}: ${header.value}`).join('\r\n')
+  const text = `${requestLine}\r\n${headerText}\r\n\r\n${bodyText}`
+  return { requestLine, headers: finalHeaders, body: bodyText, bodyEncoding, text }
 }
 
 /** Read a response body while capping retained bytes. */

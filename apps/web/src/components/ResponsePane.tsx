@@ -28,7 +28,7 @@ export interface ResponsePaneProps {
   request: RequestDefinition
 }
 
-type ResponseTab = 'body' | 'cookies' | 'headers' | 'tests'
+type ResponseTab = 'body' | 'rawRequest' | 'cookies' | 'headers' | 'tests'
 type ViewMode = 'pretty' | 'raw' | 'preview'
 
 const VIEW_LABEL_KEYS: Readonly<Record<ViewMode, MessageKey>> = {
@@ -171,6 +171,7 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
   const passedTests = response.testResults.filter(test => test.passed).length
   const failedTests = response.testResults.length - passedTests
   const testBadgeTone = failedTests > 0 ? 'error' : 'success'
+  const rawRequest = response.rawRequest ?? null
   const testCountBadge = response.testResults.length === 0
     ? undefined
     : <span className="pm-badge" data-tone={testBadgeTone}>{passedTests}/{response.testResults.length}</span>
@@ -219,6 +220,12 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
 
   const copyBody = async (): Promise<void> => {
     const ok = await copyText(response.bodyEncoding === 'base64' ? '[binary response body]' : response.body)
+    toast(ok ? t('common.copiedValue') : t('common.copyFailed'), ok ? 'success' : 'error')
+  }
+
+  const copyRawRequest = async (): Promise<void> => {
+    if (rawRequest === null) return
+    const ok = await copyText(rawRequest.text)
     toast(ok ? t('common.copiedValue') : t('common.copyFailed'), ok ? 'success' : 'error')
   }
 
@@ -353,6 +360,7 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
 
       <div className="pm-response-tabs" role="tablist" aria-label={t('response.title')}>
         {activeTabButton('body', t('response.body'))}
+        {activeTabButton('rawRequest', t('response.rawRequest'))}
         {activeTabButton('cookies', t('response.cookies'), response.cookies.length)}
         {activeTabButton('headers', t('response.headers'), response.headers.length)}
         {activeTabButton(
@@ -415,6 +423,39 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
           )}
           <div className="pm-response-content">
             {renderBodyContent()}
+          </div>
+        </div>
+      )}
+
+      {tab === 'rawRequest' && (
+        <div className="pm-response-body">
+          <div className="pm-response-view-toolbar">
+            <span className="pm-panel-hint">{t('response.rawRequest')}</span>
+            <div className="pm-response-view-actions">
+              <button
+                type="button"
+                className="pm-icon-btn"
+                data-size="small"
+                title={t('response.copyRawRequest')}
+                aria-label={t('response.copyRawRequest')}
+                disabled={rawRequest === null}
+                onClick={() => { void copyRawRequest() }}
+              >
+                <Copy size={14} />
+              </button>
+            </div>
+          </div>
+          {rawRequest !== null && rawRequest.bodyEncoding === 'base64' && (
+            <div className="pm-response-truncated">{t('response.rawRequestBodyBase64')}</div>
+          )}
+          <div className="pm-response-content">
+            {rawRequest === null ? (
+              <div className="pm-response-empty">
+                <p className="pm-response-empty-hint">{t('response.rawRequestEmpty')}</p>
+              </div>
+            ) : (
+              <PlainPre value={rawRequest.text} wrap={wrap} />
+            )}
           </div>
         </div>
       )}

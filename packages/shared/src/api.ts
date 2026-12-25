@@ -148,6 +148,7 @@ export const workspaceUiStateSchema: z.ZodType<WorkspaceUiState> = z.object({
   activeTabId: z.string().nullable(),
   tabs: z.array(z.union([requestTabStateSchema, viewTabStateSchema])),
   sidebarWidth: z.number().min(180).max(800),
+  sidebarCollapsed: z.boolean().default(false),
   responseSplit: z.number().min(10).max(90),
   responseLayout: z.enum(['vertical', 'horizontal']),
   sidebarView: z.enum(['collections', 'environments', 'history']),

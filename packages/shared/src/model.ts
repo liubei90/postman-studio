@@ -338,6 +338,15 @@ export interface HeaderPair {
   value: string
 }
 
+/** Wire-level view of the HTTP request the host sent or will send. */
+export interface RawHttpRequest {
+  requestLine: string
+  headers: HeaderPair[]
+  body: string
+  bodyEncoding: 'utf8' | 'base64' | 'none'
+  text: string
+}
+
 /** Response returned by the host for one executed request. */
 export interface HttpResponseData {
   request: {
@@ -346,6 +355,7 @@ export interface HttpResponseData {
     headers: HeaderPair[]
     bodyBytes: number
   }
+  rawRequest: RawHttpRequest | null
   status: number
   statusText: string
   protocol: string | null
@@ -431,6 +441,7 @@ export interface WorkspaceUiState {
   activeTabId: string | null
   tabs: WorkspaceTab[]
   sidebarWidth: number
+  sidebarCollapsed: boolean
   responseSplit: number
   responseLayout: 'vertical' | 'horizontal'
   sidebarView: 'collections' | 'environments' | 'history'
@@ -443,6 +454,7 @@ export function defaultUiState(): WorkspaceUiState {
     activeTabId: null,
     tabs: [],
     sidebarWidth: 320,
+    sidebarCollapsed: false,
     responseSplit: 50,
     responseLayout: 'vertical',
     sidebarView: 'collections',

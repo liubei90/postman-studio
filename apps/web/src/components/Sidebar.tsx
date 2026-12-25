@@ -5,6 +5,8 @@ import {
   Globe2,
   History,
   Import,
+  PanelLeftClose,
+  PanelLeftOpen,
   PlayCircle,
   Plus,
   Settings,
@@ -42,10 +44,21 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
       <button
         type="button"
         className="pm-rail-btn"
+        title={ui.sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
+        aria-label={ui.sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
+        aria-expanded={!ui.sidebarCollapsed}
+        onClick={() => { setUi({ sidebarCollapsed: !ui.sidebarCollapsed }) }}
+      >
+        {ui.sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+      </button>
+      <div className="pm-rail-divider" />
+      <button
+        type="button"
+        className="pm-rail-btn"
         data-active={ui.sidebarView === 'collections'}
         title={t('sidebar.collections')}
         aria-label={t('sidebar.collections')}
-        onClick={() => { setUi({ sidebarView: 'collections' }) }}
+        onClick={() => { setUi({ sidebarView: 'collections', sidebarCollapsed: false }) }}
       >
         <FolderTree size={18} />
       </button>
@@ -55,7 +68,7 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
         data-active={ui.sidebarView === 'environments'}
         title={t('sidebar.environments')}
         aria-label={t('sidebar.environments')}
-        onClick={() => { setUi({ sidebarView: 'environments' }) }}
+        onClick={() => { setUi({ sidebarView: 'environments', sidebarCollapsed: false }) }}
       >
         <Globe2 size={18} />
       </button>
@@ -65,7 +78,7 @@ export function SidebarRail({ onOpenSettings, onOpenCookies }: SidebarRailProps)
         data-active={ui.sidebarView === 'history'}
         title={t('sidebar.history')}
         aria-label={t('sidebar.history')}
-        onClick={() => { setUi({ sidebarView: 'history' }) }}
+        onClick={() => { setUi({ sidebarView: 'history', sidebarCollapsed: false }) }}
       >
         <History size={18} />
       </button>
@@ -107,7 +120,7 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ onOpenImport }: SidebarProps): ReactNode {
-  const { data, ui, refresh, run, openEnvironment } = useApp()
+  const { data, ui, setUi, refresh, run, openEnvironment } = useApp()
   const [prompt, setPrompt] = useState<'collection' | 'environment' | null>(null)
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
 
@@ -153,6 +166,15 @@ export function Sidebar({ onOpenImport }: SidebarProps): ReactNode {
           <span className="pm-sidebar-title-count">{count}</span>
         </h2>
         <div className="pm-sidebar-actions">
+          <button
+            type="button"
+            className="pm-icon-btn pm-sidebar-collapse-btn"
+            title={t('sidebar.collapse')}
+            aria-label={t('sidebar.collapse')}
+            onClick={() => { setUi({ sidebarCollapsed: true }) }}
+          >
+            <PanelLeftClose size={15} />
+          </button>
           {view === 'collections' && (
             <>
               <button

@@ -131,7 +131,7 @@ export function App(): ReactNode {
       <TopBar onOpenSettings={() => { setSettingsOpen(true) }} onToggleSidebar={() => { setSidebarOpen(previous => !previous) }} />
       <div className="pm-main">
         <SidebarRail onOpenSettings={() => { setSettingsOpen(true) }} onOpenCookies={() => { setCookiesOpen(true) }} />
-        <Sidebar onOpenImport={openImport} />
+        {(!ui.sidebarCollapsed || sidebarOpen) && <Sidebar onOpenImport={openImport} />}
         {sidebarOpen && (
           <button
             type="button"

@@ -193,6 +193,9 @@ export function createApiRouter(app: Application): Router {
   register('POST', '/api/http/send', async ctx => app.services.http.sendRequest(
     validateInput(sendRequestSchema, ctx.body, 'request'),
   ))
+  register('POST', '/api/http/raw-request', ctx => app.services.http.previewRawRequest(
+    validateInput(sendRequestSchema, ctx.body, 'request'),
+  ))
   register('POST', '/api/codegen', ctx => app.services.codegen.generate(
     validateInput(codegenSchema, ctx.body, 'codegen'),
   ))

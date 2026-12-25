@@ -858,3 +858,17 @@
     background: var(--pm-overlay);
   }
 }
+
+.pm-rail-divider {
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--pm-border);
+  flex: none;
+}
+
+@media (max-width: 760px) {
+  .pm-sidebar-collapse-btn {
+    display: none;
+  }
+}

@@ -6,6 +6,7 @@ import {
   type SendRequestResult,
   type AppSnapshot,
   type HistoryRecord,
+  type RawHttpRequest,
 } from '@postman-studio/shared'
 import { apiOk, apiRaw, createHarness, startEchoServer, type EchoServer, type TestHarness } from './harness.js'
 
@@ -94,6 +95,14 @@ describe('host HTTP execution', () => {
     expect(payload.headers.authorization).toBe(`Basic ${Buffer.from('alice:pw').toString('base64')}`)
     expect(payload.headers['content-type']).toBe('application/json')
     expect(payload.bodyText).toBe('{"hello":"world"}')
+    const raw = result.response.rawRequest
+    expect(raw?.requestLine).toBe('POST /echo?from=tester&x=1 HTTP/1.1')
+    expect(raw?.headers.some(header => header.key === 'Host' && header.value === new URL(echo.url).host)).toBe(true)
+    expect(raw?.headers.some(header => header.key === 'X-Token' && header.value === 'sekret')).toBe(true)
+    expect(raw?.headers.some(header => header.key === 'Authorization' && header.value.startsWith('Basic '))).toBe(true)
+    expect(raw?.body).toBe('{"hello":"world"}')
+    expect(raw?.bodyEncoding).toBe('utf8')
+    expect(raw?.text).toContain('POST /echo?from=tester&x=1 HTTP/1.1')
     expect(result.response.headers.some(header => header.key.toLowerCase() === 'x-echo' && header.value === 'yes')).toBe(true)
 
     const history = await apiOk<HistoryRecord>(harness, 'GET', `/api/history/${result.historyId ?? ''}`)
@@ -229,6 +238,9 @@ describe('host HTTP execution', () => {
     expect(echoOf(form).headers['content-type']).toContain('multipart/form-data')
     expect(echoOf(form).bodyText).toContain('name="field"')
     expect(echoOf(form).bodyText).toContain('value')
+    expect(form.response.rawRequest?.bodyEncoding).toBe('utf8')
+    expect(form.response.rawRequest?.text).toContain('multipart/form-data; boundary=')
+    expect(form.response.rawRequest?.body).toContain('name="field"')
 
     const binaryPayload = Buffer.from('binary-bytes').toString('base64')
     const binary = await send({
@@ -294,6 +306,53 @@ describe('host HTTP execution', () => {
     expect(httpError.response.status).toBe(418)
     expect(httpError.response.error).toBeNull()
     expect(httpError.response.body).toBe('teapot')
+  })
+
+  it('previews the raw HTTP request without sending it', async () => {
+    const ws = await workspaceId()
+    const env = await apiOk<Environment>(harness, 'POST', '/api/environments', {
+      workspaceId: ws,
+      name: 'Preview',
+      variables: [
+        { key: 'base', initialValue: echo.url, currentValue: echo.url, enabled: true },
+        { key: 'name', initialValue: 'world', currentValue: 'world', enabled: true },
+      ],
+    })
+    const base = createEmptyRequest('Preview request')
+    const preview = await apiOk<RawHttpRequest>(harness, 'POST', '/api/http/raw-request', {
+      workspaceId: ws,
+      request: {
+        ...base,
+        method: 'POST',
+        url: '{{base}}/echo?name={{name}}',
+        headers: [{ id: 'h1', key: 'X-Test', value: 'preview', description: '', enabled: true }],
+        auth: { type: 'bearer', params: { token: 'peek-token' } },
+        body: { ...base.body, mode: 'raw', raw: '{"name":"{{name}}"}', rawLanguage: 'json' },
+      },
+      collectionId: null,
+      environmentId: env.id,
+      requestId: null,
+    })
+    expect(preview.requestLine).toBe('POST /echo?name=world HTTP/1.1')
+    expect(preview.headers.some(header => header.key === 'Host' && header.value === new URL(echo.url).host)).toBe(true)
+    expect(preview.headers.some(header => header.key === 'X-Test' && header.value === 'preview')).toBe(true)
+    expect(preview.headers.some(header => header.key === 'Authorization' && header.value === 'Bearer peek-token')).toBe(true)
+    expect(preview.headers.some(header => header.key === 'Content-Length' && header.value === String(Buffer.byteLength('{"name":"world"}')))).toBe(true)
+    expect(preview.body).toBe('{"name":"world"}')
+    expect(preview.bodyEncoding).toBe('utf8')
+    expect(preview.text).toContain('POST /echo?name=world HTTP/1.1')
+
+    const state = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
+    expect(state.history).toHaveLength(0)
+
+    const invalid = await apiRaw(harness, 'POST', '/api/http/raw-request', {
+      workspaceId: ws,
+      request: { ...base, url: '' },
+      collectionId: null,
+      environmentId: null,
+      requestId: null,
+    })
+    expect(invalid.status).toBe(400)
   })
 
   it('allows saving requests and running them from collections', async () => {

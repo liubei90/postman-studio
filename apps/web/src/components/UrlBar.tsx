@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Braces, ChevronDown, Copy } from 'lucide-react'
+import { Braces, ChevronDown, Copy, FileCode2 } from 'lucide-react'
 import type { CodegenResult, RequestTabState } from '@postman-studio/shared'
 import { api, errorMessage } from '../api/client'
 import { t } from '../i18n'
@@ -13,9 +13,10 @@ import { copyText } from '../utils/format'
 export interface UrlBarProps {
   tab: RequestTabState
   onOpenCode: () => void
+  onOpenRawRequest: () => void
 }
 
-export function UrlBar({ tab, onOpenCode }: UrlBarProps): ReactNode {
+export function UrlBar({ tab, onOpenCode, onOpenRawRequest }: UrlBarProps): ReactNode {
   const { data, ui, updateRequestDraft, sendRequestTab, sending, toast } = useApp()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -111,6 +112,16 @@ export function UrlBar({ tab, onOpenCode }: UrlBarProps): ReactNode {
           </button>
           {menuOpen && (
             <div className="pm-dropdown" style={{ right: 0, top: 'calc(100% + 4px)', minWidth: 200 }} role="menu">
+              <button
+                type="button"
+                className="pm-context-menu-item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onOpenRawRequest()
+                }}
+              >
+                <FileCode2 size={14} /> {t('request.viewRawRequest')}
+              </button>
               <button type="button" className="pm-context-menu-item" onClick={() => { void copyAsCurl() }}>
                 <Copy size={14} /> {t('context.copyAsCurl')}
               </button>
