@@ -107,6 +107,8 @@ const en = {
   'tabs.closeAllTabs': 'Close all tabs',
   'tabs.closeTab': 'Close tab',
   'tabs.unsaved': 'Unsaved changes',
+  'welcome.eyebrow': 'Local API workspace',
+  'welcome.newHttpFileHint': 'Write variables and requests in a plain text file',
   'welcome.title': 'Welcome to Postman Studio',
   'welcome.subtitle': 'Build, send and test HTTP requests locally. Your collections, environments and history are stored in SQLite on this machine.',
   'welcome.newRequest': 'Create a new request',

@@ -10,7 +10,7 @@
 - `src/components/`:工作台外壳、集合树、环境/历史面板、请求编辑器(Params/Authorization/Headers/Body/Scripts/Settings)、Response 面板、集合运行器、环境与集合编辑器,以及设置/导入/Cookie/代码片段弹窗。
 - `src/utils/`:URL 与 Query/Path 变量同步、方法样式、格式化与剪贴板/下载助手。
 - `src/i18n/`:所有用户可见文案的字典与 `t()` 查表。
-- `src/styles/`:主题 token(`theme.css`)、基础与控件样式、布局、请求与响应样式。主题切换只改 `html[data-theme]` 与 CSS 变量。
+- `src/styles/`:主题 token(`theme.css`)、基础与控件样式、布局、请求与响应样式;最后加载的 `polish.css` 是统一的视觉刷新层(表面层次、焦点环、阴影与欢迎页布局)。主题切换只改 `html[data-theme]` 与 CSS 变量。
 
 ## 开发与构建
 

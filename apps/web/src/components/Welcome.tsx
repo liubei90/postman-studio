@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { FileUp, FolderPlus, Import, Rocket, Send } from 'lucide-react'
+import { FileCode2, FileUp, FolderPlus, Import, Rocket, Send } from 'lucide-react'
+import { HTTP_FILE_TEMPLATE, type Collection } from '@postman-studio/shared'
 import { api } from '../api/client'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
@@ -11,7 +12,7 @@ export interface WelcomeProps {
 }
 
 export function Welcome({ onOpenImport }: WelcomeProps): ReactNode {
-  const { data, openNewRequest, run } = useApp()
+  const { data, openNewRequest, openCollection, run } = useApp()
   const [newCollectionOpen, setNewCollectionOpen] = useState(false)
 
   const createCollection = async (name: string): Promise<boolean> => {
@@ -23,12 +24,28 @@ export function Welcome({ onOpenImport }: WelcomeProps): ReactNode {
     return created !== undefined
   }
 
+  const createHttpFile = async (): Promise<void> => {
+    if (data === null) return
+    const created = await run(
+      () => api.post<Collection>('/api/collections', {
+        workspaceId: data.activeWorkspaceId,
+        name: t('sidebar.newHttpFile'),
+        description: '',
+        kind: 'http',
+        content: HTTP_FILE_TEMPLATE,
+      }),
+      { refresh: true },
+    )
+    if (created !== undefined) openCollection(created.id)
+  }
+
   return (
     <div className="pm-welcome">
       <div className="pm-welcome-inner">
         <div className="pm-welcome-hero">
           <div className="pm-welcome-mark"><Rocket size={31} /></div>
-          <div>
+          <div className="pm-welcome-copy">
+            <span className="pm-welcome-eyebrow">{t('welcome.eyebrow')}</span>
             <h1 className="pm-welcome-title">{t('welcome.title')}</h1>
             <p className="pm-welcome-subtitle">{t('welcome.subtitle')}</p>
           </div>
@@ -48,6 +65,11 @@ export function Welcome({ onOpenImport }: WelcomeProps): ReactNode {
             <span className="pm-welcome-card-icon"><Import size={16} /></span>
             <span className="pm-welcome-card-title">{t('welcome.import')}</span>
             <span className="pm-welcome-card-hint">{t('import.collectionDescription')}</span>
+          </button>
+          <button type="button" className="pm-welcome-card" onClick={() => { void createHttpFile() }}>
+            <span className="pm-welcome-card-icon" data-tone="blue"><FileCode2 size={17} /></span>
+            <span className="pm-welcome-card-title">{t('sidebar.newHttpFile')}</span>
+            <span className="pm-welcome-card-hint">{t('welcome.newHttpFileHint')}</span>
           </button>
         </div>
         <div className="pm-welcome-tips">
