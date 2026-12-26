@@ -4,13 +4,16 @@
  * the request through the host, and streams the result back as ACP updates.
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
-const echoUrl = process.argv[2]
+const echoUrl = process.argv.find(arg => arg.startsWith('http://') || arg.startsWith('https://'))
 if (typeof echoUrl !== 'string' || echoUrl === '') throw new Error('missing echo URL argument')
+const patchFlagIndex = process.argv.indexOf('--patch')
+const providerPatch = patchFlagIndex >= 0 ? readFileSync(process.argv[patchFlagIndex + 1], 'utf8') : ''
+const providerPatchMarker = providerPatch.includes('llm-deepseek') && providerPatch.includes('llm-pi-ai') ? ' patched=yes' : ''
 
 const sessions = new Map()
 const MODEL_FAST = JSON.stringify(['mock-provider', 'mock-fast'])
@@ -187,7 +190,7 @@ async function runPrompt(params, client) {
     sessionUpdate: 'agent_message_chunk',
     content: {
       type: 'text',
-      text: 'Created "' + summary.collectionName + '" / "' + summary.requestName + '" and sent it. HTTP ' + String(summary.status) + ' ' + summary.method + ' ' + JSON.stringify(summary.query) + ' header=' + String(summary.header) + ' model=' + sessionModelName(session) + ' reasoning=' + session.reasoningValue + '.',
+      text: 'Created "' + summary.collectionName + '" / "' + summary.requestName + '" and sent it. HTTP ' + String(summary.status) + ' ' + summary.method + ' ' + JSON.stringify(summary.query) + ' header=' + String(summary.header) + ' model=' + sessionModelName(session) + ' reasoning=' + session.reasoningValue + providerPatchMarker + '.',
     },
   })
   return { stopReason: 'end_turn' }

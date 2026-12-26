@@ -24,6 +24,9 @@ export interface HostConfig {
   acpCwd: string
   acpAutoApprove: boolean
   acpPromptTimeoutMs: number
+  acpUseDshProviderPatch: boolean
+  acpSourceProfile: string | null
+  dshHome: string
   mcpMaxResponseChars: number
 }
 
@@ -43,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
   const scriptTimeoutMs = parseInteger(env.POSTMAN_STUDIO_SCRIPT_TIMEOUT_MS ?? '10000', 'POSTMAN_STUDIO_SCRIPT_TIMEOUT_MS', 100, 300000)
   const historyLimit = parseInteger(env.POSTMAN_STUDIO_HISTORY_LIMIT ?? '500', 'POSTMAN_STUDIO_HISTORY_LIMIT', 10, 100000)
   const acp = resolveAcpCommand(env)
+  const acpSourceProfile = resolveAcpSourceProfile(env)
   const acpEnabled = parseBoolean(env.POSTMAN_STUDIO_ACP ?? '1', 'POSTMAN_STUDIO_ACP')
   const acpCwd = resolve(env.POSTMAN_STUDIO_ACP_CWD?.trim() || join(dataDir, 'acp-workspace'))
   const acpAutoApprove = parseBoolean(env.POSTMAN_STUDIO_ACP_AUTO_APPROVE ?? '1', 'POSTMAN_STUDIO_ACP_AUTO_APPROVE')
@@ -64,6 +68,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
     acpCwd,
     acpAutoApprove,
     acpPromptTimeoutMs,
+    acpUseDshProviderPatch: acp.useDshProviderPatch && acpSourceProfile !== null,
+    acpSourceProfile,
+    dshHome: resolve(env.DSH_HOME?.trim() || join(homedir(), '.dsh')),
     mcpMaxResponseChars,
   }
 }
@@ -100,22 +107,39 @@ function parseBoolean(raw: string, name: string): boolean {
   throw new ConfigError(`${name} must be a boolean (1/0), received "${raw}"`)
 }
 
-/** Resolve the ACP server command from explicit configuration or a DSH source checkout. */
-function resolveAcpCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] } {
+/** Resolve the ACP server command and whether it is a DSH CLI invocation that accepts --patch. */
+function resolveAcpCommand(env: NodeJS.ProcessEnv): { command: string; args: string[]; useDshProviderPatch: boolean } {
   const configuredArgs = env.POSTMAN_STUDIO_ACP_ARGS?.trim()
   const explicit = env.POSTMAN_STUDIO_ACP_COMMAND?.trim()
   if (explicit !== undefined && explicit !== '') {
-    return { command: explicit, args: configuredArgs === undefined || configuredArgs === '' ? ['--profile', 'acp'] : parseStringArray(configuredArgs) }
+    if (configuredArgs === undefined || configuredArgs === '') {
+      return { command: explicit, args: ['--profile', 'acp'], useDshProviderPatch: true }
+    }
+    const args = parseStringArray(configuredArgs)
+    return { command: explicit, args, useDshProviderPatch: args.includes('--profile') }
   }
+  const fallbackArgs = configuredArgs === undefined || configuredArgs === '' ? ['--profile', 'acp'] : parseStringArray(configuredArgs)
   const installDir = env.DSH_INSTALL_DIR?.trim()
   if (installDir !== undefined && installDir !== '') {
     const bin = join(installDir, 'lib', 'bin.js')
     if (existsSync(bin)) {
       const node = env.DSH_NODE_EXECUTABLE?.trim() || process.execPath
-      return { command: node, args: configuredArgs === undefined || configuredArgs === '' ? [bin, '--profile', 'acp'] : parseStringArray(configuredArgs) }
+      return { command: node, args: configuredArgs === undefined || configuredArgs === '' ? [bin, '--profile', 'acp'] : fallbackArgs, useDshProviderPatch: true }
     }
   }
-  return { command: 'dsh', args: configuredArgs === undefined || configuredArgs === '' ? ['--profile', 'acp'] : parseStringArray(configuredArgs) }
+  return { command: 'dsh', args: fallbackArgs, useDshProviderPatch: true }
+}
+
+/** Resolve the DSH profile whose provider rows are mirrored into the ACP overlay. */
+function resolveAcpSourceProfile(env: NodeJS.ProcessEnv): string | null {
+  const explicit = env.POSTMAN_STUDIO_ACP_SOURCE_PROFILE?.trim()
+  const fallback = env.DSH_PROFILE?.trim() || 'web'
+  const value = explicit !== undefined && explicit !== '' ? explicit : fallback
+  if (value === 'none' || value === 'off' || value === '0' || value === 'acp') return null
+  if (!/^[A-Za-z0-9._-]+$/u.test(value) || value === '.' || value === '..') {
+    throw new ConfigError('POSTMAN_STUDIO_ACP_SOURCE_PROFILE must be a profile name, "none", or "acp", received "' + value + '"')
+  }
+  return value
 }
 
 /** Parse a JSON array of command arguments. */

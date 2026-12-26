@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { resolve } from 'node:path'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { AcpAssistantMessage, AcpWorkspaceState, AppSnapshot } from '@postman-studio/shared'
 import { apiOk, apiRaw, createHarness, startEchoServer, type EchoServer, type TestHarness } from './harness.js'
 
@@ -163,6 +165,48 @@ describe('ACP assistant integration', () => {
     const badValue = await apiRaw(harness, 'POST', '/api/acp/config', { workspaceId, configId: 'model', value: 'missing-model' })
     expect(badValue.status).toBe(400)
     expect(badValue.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+  })
+
+  it('mirrors provider rows from the configured DSH profile into the ACP child patch', async () => {
+    const dshHome = mkdtempSync(join(tmpdir(), 'postman-acp-dsh-home-'))
+    try {
+      mkdirSync(join(dshHome, 'profiles', 'web'), { recursive: true })
+      writeFileSync(join(dshHome, 'profiles', 'web', 'cordis.patch.yml'), [
+        '- id: web-runtime',
+        '  config: {}',
+        '- id: llm-deepseek',
+        '  name: "@deepseek-ai/dsh-llm-deepseek-api-key"',
+        '  config:',
+        '    models: []',
+        '- id: llm-pi-ai',
+        '  config:',
+        '    providers:',
+        '      opencode-go:',
+        '        apiKeyEnv: OPENCODE_GO_API_KEY',
+      ].join('\n'))
+      const overlayHarness = await createHarness({
+        POSTMAN_STUDIO_ACP_COMMAND: process.execPath,
+        POSTMAN_STUDIO_ACP_ARGS: JSON.stringify([fixturePath, '--profile', 'acp', echo.url]),
+        DSH_HOME: dshHome,
+        POSTMAN_STUDIO_ACP_SOURCE_PROFILE: 'web',
+        POSTMAN_STUDIO_ACP_TIMEOUT_MS: '10000',
+      })
+      try {
+        const snapshot = await apiOk<AppSnapshot>(overlayHarness, 'GET', '/api/state')
+        const workspaceId = snapshot.activeWorkspaceId
+        await apiOk<AcpWorkspaceState>(overlayHarness, 'POST', '/api/acp/send', { workspaceId, text: 'Mirror provider configuration.' })
+        const done = await waitForState(overlayHarness, workspaceId, state => !state.running)
+        expect(done.status).toBe('idle')
+        expect(assistantOf(done).status).toBe('complete')
+        expect(assistantOf(done).text).toContain('patched=yes')
+      }
+      finally {
+        await overlayHarness.close()
+      }
+    }
+    finally {
+      rmSync(dshHome, { recursive: true, force: true })
+    }
   })
 
   it('cancels a running turn and resets the workspace conversation', async () => {

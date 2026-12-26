@@ -35,6 +35,7 @@ import {
 } from '@postman-studio/shared'
 import type { HostConfig } from '../config.js'
 import type { WorkspaceRepository } from '../repositories/workspace-repository.js'
+import { materializeDshProviderPatch, renderDshProviderPatch } from './dsh-provider-patch.js'
 import type { McpService } from './mcp-service.js'
 
 /** Dependencies required by the ACP assistant integration. */
@@ -54,6 +55,7 @@ interface ActiveConnection {
   child: ChildProcessWithoutNullStreams
   exited: Promise<void>
   stderr: () => string
+  cleanupProviderPatch: () => void
 }
 
 interface WorkspaceRecord {
@@ -456,11 +458,32 @@ export class AcpService {
     catch (_stdinClosed) {
       // The child may already have closed stdin.
     }
-    if (await waitForExit(active.child, Math.min(this.#config.shutdownGraceMs, 3000))) return
+    if (await waitForExit(active.child, Math.min(this.#config.shutdownGraceMs, 3000))) {
+      active.cleanupProviderPatch()
+      return
+    }
     active.child.kill('SIGTERM')
-    if (await waitForExit(active.child, 1000)) return
+    if (await waitForExit(active.child, 1000)) {
+      active.cleanupProviderPatch()
+      return
+    }
     active.child.kill('SIGKILL')
     await waitForExit(active.child, 500)
+    active.cleanupProviderPatch()
+  }
+
+  #prepareProviderPatch(): { extraArgs: string[]; cleanup: () => void } {
+    if (!this.#config.acpUseDshProviderPatch) return { extraArgs: [], cleanup: () => undefined }
+    try {
+      const rendered = renderDshProviderPatch(this.#config.dshHome, this.#config.acpSourceProfile)
+      if (rendered === null) return { extraArgs: [], cleanup: () => undefined }
+      const materialized = materializeDshProviderPatch(rendered.content)
+      return { extraArgs: ['--patch', materialized.path], cleanup: materialized.cleanup }
+    }
+    catch (error) {
+      console.error('[postman-studio] ACP provider configuration overlay skipped:', describeError(error))
+      return { extraArgs: [], cleanup: () => undefined }
+    }
   }
 
   #emptyState(workspaceId: WorkspaceId): AcpWorkspaceState {
@@ -688,7 +711,8 @@ export class AcpService {
     catch (error) {
       throw new InternalError('Cannot create ACP working directory ' + this.#config.acpCwd + ': ' + describeError(error))
     }
-    const child = spawn(this.#config.acpCommand, [...this.#config.acpArgs], {
+    const providerPatch = this.#prepareProviderPatch()
+    const child = spawn(this.#config.acpCommand, [...this.#config.acpArgs, ...providerPatch.extraArgs], {
       cwd: this.#config.acpCwd,
       env: process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -725,14 +749,22 @@ export class AcpService {
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.#permissionResponse(params))
       .onNotification(acp.methods.client.session.update, ({ params }) => { this.#handleSessionUpdate(params) })
     const connection = app.connect(acp.ndJsonStream(input, output))
-    const active: ActiveConnection = { connection, child, exited, stderr: () => stderr }
+    const active: ActiveConnection = {
+      connection,
+      child,
+      exited,
+      stderr: () => stderr,
+      cleanupProviderPatch: providerPatch.cleanup,
+    }
     child.once('error', (error: Error) => {
       rejectStartup?.(error)
       resolveExited()
+      active.cleanupProviderPatch()
       this.#handleDisconnect(active, 'ACP process error: ' + error.message)
     })
     child.once('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       resolveExited()
+      active.cleanupProviderPatch()
       let exitDetail = ''
       if (code !== null) exitDetail = ' with code ' + String(code)
       else if (signal !== null) exitDetail = ' from signal ' + signal
@@ -774,6 +806,7 @@ export class AcpService {
     }
     catch (error) {
       if (this.#active === active) this.#active = null
+      active.cleanupProviderPatch()
       try { connection.close() } catch (_closeFailed) { /* startup cleanup */ }
       child.kill('SIGTERM')
       await waitForExit(child, 500)
@@ -952,6 +985,7 @@ export class AcpService {
   #handleDisconnect(active: ActiveConnection, message: string): void {
     if (this.#active !== active) return
     this.#active = null
+    active.cleanupProviderPatch()
     this.#sessionWorkspace.clear()
     if (this.#closing) return
     for (const record of this.#records.values()) {

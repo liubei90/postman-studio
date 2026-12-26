@@ -31,6 +31,7 @@
 - `session/new` 将 `/mcp` 作为 HTTP MCP server 挂载给 Agent,cwd 默认使用数据目录下的 `acp-workspace`。`McpService` 为每个 Host 进程生成随机 token;收到 `/mcp` 请求时校验 token 与 `workspaceId`,再把工具绑定到该工作区。所有工具校验目标资源属于绑定工作区,越界访问返回 `NOT_FOUND`。
 - `mcp-tools.ts` 暴露工作区概览、集合/文件夹/请求/环境/HTTP 文件/历史/Cookie 的查询与写入(含复制、导入导出)、`send_request`、`send_http_file_request`、`run_collection`、`set_active_environment` 与 `generate_code`;写操作复用 `CollectionService`、`EnvironmentService`、`HttpService`、`HttpFileService`、`RunnerService`、`TransferService` 与 `CodegenService`。
 - 模型与推理强度来自 ACP 标准 `session/set_config_option` 选项:`session/new` 返回的 `model`(按 provider 分组的模型列表)与可选的 `reasoning_effort` 投影到 `AcpWorkspaceState.configOptions`;`POST /api/acp/connect` 可在无 prompt 时先建立 session 加载选项,`POST /api/acp/config` 校验选项与取值后调用 `session/set_config_option`。成功选择按工作区在 Host 内存中记住,并在 `reset` 后的新 session 上自动重放;运行中的 turn 禁止修改,Agent 的 `config_option_update` 通知同步更新选项。
+- Provider 配置镜像:DSH 的 `acp` profile 自身不含 `web` profile 的提供商配置。Host 启动 ACP 子进程时读取 source profile 的 `cordis.patch.yml`,只提取 `llm-*` 行及 `insert` 中的 LLM 插件行(保留 `!!js` 表达式,不复制 UI/MCP 等无关行),写入权限 0600 的临时文件并通过 `--patch` 传给 DSH;子进程退出或关闭时删除临时目录。自定义非 DSH ACP 命令(参数不含 `--profile`)不追加该参数;修改 DSH provider 配置后需重启 Host 生效。
 - 自动权限批准默认开启,`allow_once` 优先于 `allow_always`;关闭后所有权限请求返回 `cancelled`。ACP 启动、prompt 或取消失败写入 `AcpWorkspaceState.error` 与对应的 Assistant 消息;MCP 工具错误通过 `CallToolResult.isError` 文本返回。
 
 | 变量 | 默认值 | 说明 |
@@ -41,6 +42,8 @@
 | `POSTMAN_STUDIO_ACP_CWD` | `<dataDir>/acp-workspace` | ACP session 的 cwd 与子进程工作目录;启动时自动创建 |
 | `POSTMAN_STUDIO_ACP_AUTO_APPROVE` | `1` | 是否自动允许 ACP 工具权限请求;设为 `0` 时全部拒绝 |
 | `POSTMAN_STUDIO_ACP_TIMEOUT_MS` | `600000` | 单次 ACP prompt 超时毫秒数;取消请求另有 5 秒宽限,超时后写入错误 |
+| `POSTMAN_STUDIO_ACP_SOURCE_PROFILE` | `DSH_PROFILE` 或 `web` | 读取哪个 DSH profile 的 `cordis.patch.yml` 作为 provider 配置来源;设为 `none` 关闭镜像,设为 `acp` 视为无镜像 |
+| `DSH_HOME` | `~/.dsh` | DSH 家目录;用于定位 source profile 配置与共享凭据 |
 | `POSTMAN_STUDIO_MCP_MAX_CHARS` | `200000` | 单个 MCP 工具文本结果上限;超出时截断并附提示 |
 
 ## 失败语义
