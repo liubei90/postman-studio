@@ -111,6 +111,58 @@ describe('ACP assistant integration', () => {
     expect(after.history.some(entry => entry.name === 'ACP Echo' && entry.status === 200)).toBe(true)
   })
 
+  it('advertises model and reasoning options, applies changes, and preserves them across a new conversation', async () => {
+    const snapshot = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
+    const workspaceId = snapshot.activeWorkspaceId
+    const connected = await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/connect', { workspaceId })
+    expect(connected.status).toBe('idle')
+    expect(connected.sessionId).toMatch(/^mock-session-/)
+    const modelOption = connected.configOptions.find(option => option.id === 'model')
+    expect(modelOption).toMatchObject({ name: 'Model', type: 'select', category: 'model' })
+    expect(modelOption?.groups).toHaveLength(1)
+    expect(modelOption?.groups[0]?.name).toBe('Mock Provider')
+    const modelChoices = modelOption?.groups[0]?.options ?? []
+    expect(modelChoices.map(choice => choice.name)).toEqual(['Mock Fast', 'Mock Pro'])
+    expect(modelOption?.currentValue).toBe(JSON.stringify(['mock-provider', 'mock-fast']))
+    const reasoningOption = connected.configOptions.find(option => option.id === 'reasoning_effort')
+    expect(reasoningOption).toMatchObject({ name: 'Reasoning effort', type: 'select', currentValue: 'medium' })
+    expect(reasoningOption?.groups[0]?.options.map(choice => choice.value)).toEqual(['low', 'medium', 'high'])
+
+    const proValue = modelChoices.find(choice => choice.name === 'Mock Pro')?.value
+    if (proValue === undefined) throw new Error('Mock Pro option missing')
+    const updatedModel = await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/config', {
+      workspaceId,
+      configId: 'model',
+      value: proValue,
+    })
+    expect(updatedModel.configOptions.find(option => option.id === 'model')?.currentValue).toBe(proValue)
+    const updatedReasoning = await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/config', {
+      workspaceId,
+      configId: 'reasoning_effort',
+      value: 'high',
+    })
+    expect(updatedReasoning.configOptions.find(option => option.id === 'reasoning_effort')?.currentValue).toBe('high')
+
+    await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/send', { workspaceId, text: 'Run with the selected model.' })
+    const done = await waitForState(harness, workspaceId, state => !state.running)
+    expect(assistantOf(done).status).toBe('complete')
+    expect(assistantOf(done).text).toContain('model=Mock Pro')
+    expect(assistantOf(done).text).toContain('reasoning=high')
+
+    const reset = await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/reset', { workspaceId })
+    expect(reset).toMatchObject({ sessionId: null, configOptions: [], messages: [] })
+    const reconnected = await apiOk<AcpWorkspaceState>(harness, 'POST', '/api/acp/connect', { workspaceId })
+    expect(reconnected.configOptions.find(option => option.id === 'model')?.currentValue).toBe(proValue)
+    expect(reconnected.configOptions.find(option => option.id === 'reasoning_effort')?.currentValue).toBe('high')
+
+    const unknownOption = await apiRaw(harness, 'POST', '/api/acp/config', { workspaceId, configId: 'temperature', value: '1' })
+    expect(unknownOption.status).toBe(400)
+    expect(unknownOption.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    const badValue = await apiRaw(harness, 'POST', '/api/acp/config', { workspaceId, configId: 'model', value: 'missing-model' })
+    expect(badValue.status).toBe(400)
+    expect(badValue.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+  })
+
   it('cancels a running turn and resets the workspace conversation', async () => {
     const snapshot = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
     const workspaceId = snapshot.activeWorkspaceId

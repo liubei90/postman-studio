@@ -13,6 +13,35 @@ const echoUrl = process.argv[2]
 if (typeof echoUrl !== 'string' || echoUrl === '') throw new Error('missing echo URL argument')
 
 const sessions = new Map()
+const MODEL_FAST = JSON.stringify(['mock-provider', 'mock-fast'])
+const MODEL_PRO = JSON.stringify(['mock-provider', 'mock-pro'])
+const MODEL_OPTIONS = [
+  {
+    group: 'mock-provider',
+    name: 'Mock Provider',
+    options: [
+      { value: MODEL_FAST, name: 'Mock Fast', description: 'Fast mock model' },
+      { value: MODEL_PRO, name: 'Mock Pro', description: 'Pro mock model' },
+    ],
+  },
+]
+const REASONING_OPTIONS = [
+  { value: 'low', name: 'Low' },
+  { value: 'medium', name: 'Medium' },
+  { value: 'high', name: 'High' },
+]
+
+function sessionConfigOptions(session) {
+  return [
+    { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: session.modelValue, options: MODEL_OPTIONS },
+    { id: 'reasoning_effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: session.reasoningValue, options: REASONING_OPTIONS },
+  ]
+}
+
+function sessionModelName(session) {
+  if (session.modelValue === MODEL_PRO) return 'Mock Pro'
+  return 'Mock Fast'
+}
 
 function sendUpdate(client, sessionId, update) {
   return client.notify(acp.methods.client.session.update, { sessionId, update })
@@ -149,7 +178,7 @@ async function runPrompt(params, client) {
     sessionUpdate: 'agent_message_chunk',
     content: {
       type: 'text',
-      text: 'Created "' + summary.collectionName + '" / "' + summary.requestName + '" and sent it. HTTP ' + String(summary.status) + ' ' + summary.method + ' ' + JSON.stringify(summary.query) + ' header=' + String(summary.header) + '.',
+      text: 'Created "' + summary.collectionName + '" / "' + summary.requestName + '" and sent it. HTTP ' + String(summary.status) + ' ' + summary.method + ' ' + JSON.stringify(summary.query) + ' header=' + String(summary.header) + ' model=' + sessionModelName(session) + ' reasoning=' + session.reasoningValue + '.',
     },
   })
   return { stopReason: 'end_turn' }
@@ -169,8 +198,27 @@ acp.agent({ name: 'mock-acp-agent' })
     const server = ctx.params.mcpServers.find(item => item.type === 'http')
     if (server === undefined) throw new Error('missing HTTP MCP server')
     const sessionId = 'mock-session-' + String(sessions.size + 1)
-    sessions.set(sessionId, { mcpUrl: server.url, pending: null })
-    return { sessionId }
+    const session = { mcpUrl: server.url, pending: null, modelValue: MODEL_FAST, reasoningValue: 'medium' }
+    sessions.set(sessionId, session)
+    return { sessionId, configOptions: sessionConfigOptions(session) }
+  })
+  .onRequest(acp.methods.agent.session.setConfigOption, (ctx) => {
+    const session = sessions.get(ctx.params.sessionId)
+    if (session === undefined) throw new Error('unknown session ' + ctx.params.sessionId)
+    if (ctx.params.configId === 'model') {
+      const valid = MODEL_OPTIONS[0].options.some(option => option.value === ctx.params.value)
+      if (!valid) throw new Error('unknown model value ' + ctx.params.value)
+      session.modelValue = ctx.params.value
+    }
+    else if (ctx.params.configId === 'reasoning_effort') {
+      const valid = REASONING_OPTIONS.some(option => option.value === ctx.params.value)
+      if (!valid) throw new Error('unknown reasoning value ' + ctx.params.value)
+      session.reasoningValue = ctx.params.value
+    }
+    else {
+      throw new Error('unknown config option ' + ctx.params.configId)
+    }
+    return { configOptions: sessionConfigOptions(session) }
   })
   .onRequest(acp.methods.agent.session.prompt, (ctx) => runPrompt(ctx.params, ctx.client))
   .onRequest(acp.methods.agent.session.close, (ctx) => {

@@ -8,9 +8,13 @@ import { mkdirSync } from 'node:fs'
 import * as acp from '@agentclientprotocol/sdk'
 import type {
   ContentBlock,
+  NewSessionResponse,
   PromptResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  SessionConfigOption,
+  SessionConfigSelectOption,
+  SetSessionConfigOptionResponse,
   SessionNotification,
   ToolCallContent,
 } from '@agentclientprotocol/sdk'
@@ -20,6 +24,9 @@ import {
   InternalError,
   newId,
   type AcpAssistantMessage,
+  type AcpConfigChoice,
+  type AcpConfigGroup,
+  type AcpConfigOptionView,
   type AcpMessage,
   type AcpSendInput,
   type AcpUserMessage,
@@ -62,6 +69,7 @@ interface WorkspaceRecord {
   cancelGraceExpired: boolean
   timeoutTimer: NodeJS.Timeout | null
   cancelTimer: NodeJS.Timeout | null
+  desiredConfig: Map<string, string | boolean>
 }
 
 const INITIALIZE_TIMEOUT_MS = 15000
@@ -69,6 +77,7 @@ const SESSION_TIMEOUT_MS = 30000
 const CANCEL_GRACE_MS = 5000
 const RESET_WAIT_MS = 3000
 const DETAIL_LIMIT = 4000
+const CONFIG_TIMEOUT_MS = 15000
 
 /** Convert a content block into a compact textual preview. */
 function contentBlockText(block: ContentBlock): string | null {
@@ -124,6 +133,54 @@ function toolContentText(content: readonly ToolCallContent[] | null | undefined,
   if (parts.length === 0) return null
   const joined = parts.join('\n')
   return joined.length > DETAIL_LIMIT ? joined.slice(0, DETAIL_LIMIT) + '…' : joined
+}
+
+/** Project one ACP select choice for the client panel. */
+function configChoiceView(choice: SessionConfigSelectOption): AcpConfigChoice {
+  return { value: choice.value, name: choice.name, description: choice.description ?? null }
+}
+
+/** Project one ACP session config option, normalizing flat and grouped selects. */
+function configOptionView(option: SessionConfigOption): AcpConfigOptionView {
+  const base = {
+    id: option.id,
+    name: option.name,
+    description: option.description ?? null,
+    category: option.category ?? null,
+  }
+  if (option.type === 'boolean') {
+    return { ...base, type: 'boolean', currentValue: option.currentValue, groups: [] }
+  }
+  const groups: AcpConfigGroup[] = []
+  const first = option.options[0]
+  if (first !== undefined && 'group' in first) {
+    for (const item of option.options) {
+      if (!('group' in item)) continue
+      groups.push({
+        group: item.group,
+        name: item.name,
+        options: item.options.map(configChoiceView),
+      })
+    }
+  }
+  else {
+    const choices: AcpConfigChoice[] = []
+    for (const item of option.options) {
+      if ('value' in item) choices.push(configChoiceView(item))
+    }
+    groups.push({ group: 'default', name: '', options: choices })
+  }
+  return { ...base, type: 'select', currentValue: option.currentValue, groups }
+}
+
+function normalizeConfigOptions(options: readonly SessionConfigOption[]): AcpConfigOptionView[] {
+  return options.map(configOptionView)
+}
+
+function configOptionSupportsValue(option: AcpConfigOptionView, value: string | boolean): boolean {
+  if (option.type === 'boolean') return typeof value === 'boolean'
+  if (typeof value !== 'string') return false
+  return option.groups.some(group => group.options.some(choice => choice.value === value))
 }
 
 function isAssistantMessage(message: AcpMessage): message is AcpAssistantMessage {
@@ -215,6 +272,62 @@ export class AcpService {
     }
     const record = this.#records.get(workspaceId)
     if (record === undefined) return this.#emptyState(workspaceId)
+    return structuredClone(record.state)
+  }
+
+  /**
+   * Ensure the ACP process and workspace session exist so model options are available before prompting.
+   * @param workspaceId - Workspace id.
+   * @returns State with advertised configuration options or a recorded startup error.
+   */
+  async connect(workspaceId: WorkspaceId): Promise<AcpWorkspaceState> {
+    this.#workspaces.get(workspaceId)
+    if (!this.#config.acpEnabled) throw new BadRequestError('ACP assistant is disabled on this host')
+    if (this.#closing) throw new ConflictError('ACP assistant is shutting down')
+    const record = this.#record(workspaceId)
+    if (record.state.sessionId !== null || record.state.running) return structuredClone(record.state)
+    try {
+      const active = await this.#ensureConnection()
+      await this.#ensureSession(record, active)
+      record.state.status = 'idle'
+      record.state.error = null
+    }
+    catch (error) {
+      record.state.status = 'error'
+      record.state.error = describeError(error)
+    }
+    return structuredClone(record.state)
+  }
+
+  /**
+   * Change one advertised ACP session configuration option such as model or reasoning effort.
+   * @param workspaceId - Workspace id.
+   * @param configId - Advertised option id.
+   * @param value - Advertised choice value.
+   * @returns State with updated configuration options.
+   */
+  async setConfig(workspaceId: WorkspaceId, configId: string, value: string | boolean): Promise<AcpWorkspaceState> {
+    this.#workspaces.get(workspaceId)
+    if (!this.#config.acpEnabled) throw new BadRequestError('ACP assistant is disabled on this host')
+    if (this.#closing) throw new ConflictError('ACP assistant is shutting down')
+    const record = this.#record(workspaceId)
+    if (record.state.running) throw new ConflictError('Wait for the current ACP turn to finish before changing configuration')
+    const active = await this.#ensureConnection()
+    await this.#ensureSession(record, active)
+    if (record.state.sessionId === null) throw new InternalError('ACP session was not created')
+    const option = record.state.configOptions.find(item => item.id === configId)
+    if (option === undefined) throw new BadRequestError('Unknown ACP configuration option: ' + configId)
+    if (!configOptionSupportsValue(option, value)) throw new BadRequestError('Invalid value for ACP configuration option: ' + configId)
+    if (option.currentValue === value) return structuredClone(record.state)
+    try {
+      record.state.configOptions = await this.#requestConfigChange(active, record.state.sessionId, configId, value)
+      record.desiredConfig.set(configId, value)
+      record.state.error = null
+      if (record.state.status === 'error') record.state.status = 'idle'
+    }
+    catch (error) {
+      throw new InternalError('ACP configuration change failed: ' + describeError(error))
+    }
     return structuredClone(record.state)
   }
 
@@ -358,6 +471,7 @@ export class AcpService {
       sessionId: null,
       agentName: this.#agentInfo?.name ?? null,
       agentVersion: this.#agentInfo?.version ?? null,
+      configOptions: [],
       messages: [],
       error: null,
     }
@@ -387,6 +501,7 @@ export class AcpService {
       cancelGraceExpired: false,
       timeoutTimer: null,
       cancelTimer: null,
+      desiredConfig: new Map(),
     }
     this.#records.set(workspaceId, record)
     return record
@@ -675,9 +790,9 @@ export class AcpService {
   async #ensureSession(record: WorkspaceRecord, active: ActiveConnection): Promise<void> {
     if (record.state.sessionId !== null) return
     const controller = new AbortController()
-    let sessionId: string
+    let response: NewSessionResponse
     try {
-      const response = await withTimeout(
+      response = await withTimeout(
         active.connection.agent.request(acp.methods.agent.session.new, {
           cwd: this.#config.acpCwd,
           mcpServers: [{
@@ -691,7 +806,6 @@ export class AcpService {
         'ACP session/new timed out while connecting the Postman Studio MCP server',
         () => { controller.abort() },
       )
-      sessionId = response.sessionId
     }
     catch (error) {
       throw new InternalError('ACP session setup failed: ' + describeError(error))
@@ -699,8 +813,67 @@ export class AcpService {
     if (this.#active !== active || active.connection.signal.aborted) {
       throw new InternalError('ACP connection closed while creating the session')
     }
+    const sessionId = response.sessionId
     record.state.sessionId = sessionId
     this.#sessionWorkspace.set(sessionId, record.workspaceId)
+    this.#applyConfigOptions(record, response.configOptions ?? [])
+    await this.#applyDesiredConfigs(record, active, sessionId)
+  }
+
+  #applyConfigOptions(record: WorkspaceRecord, options: readonly SessionConfigOption[]): void {
+    record.state.configOptions = normalizeConfigOptions(options)
+  }
+
+  async #requestConfigChange(
+    active: ActiveConnection,
+    sessionId: string,
+    configId: string,
+    value: string | boolean,
+  ): Promise<AcpConfigOptionView[]> {
+    const controller = new AbortController()
+    const requestOptions = { cancellationSignal: controller.signal }
+    const timeoutMessage = 'ACP session/set_config_option timed out after ' + String(CONFIG_TIMEOUT_MS) + ' ms'
+    let response: SetSessionConfigOptionResponse
+    if (typeof value === 'boolean') {
+      response = await withTimeout(
+        active.connection.agent.request(acp.methods.agent.session.setConfigOption, {
+          sessionId,
+          configId,
+          value,
+          type: 'boolean',
+        }, requestOptions),
+        CONFIG_TIMEOUT_MS,
+        timeoutMessage,
+        () => { controller.abort() },
+      )
+    }
+    else {
+      response = await withTimeout(
+        active.connection.agent.request(acp.methods.agent.session.setConfigOption, { sessionId, configId, value }, requestOptions),
+        CONFIG_TIMEOUT_MS,
+        timeoutMessage,
+        () => { controller.abort() },
+      )
+    }
+    return normalizeConfigOptions(response.configOptions)
+  }
+
+  async #applyDesiredConfigs(record: WorkspaceRecord, active: ActiveConnection, sessionId: string): Promise<void> {
+    for (const [configId, value] of [...record.desiredConfig.entries()]) {
+      const option = record.state.configOptions.find(item => item.id === configId)
+      if (option === undefined || !configOptionSupportsValue(option, value)) {
+        record.desiredConfig.delete(configId)
+        continue
+      }
+      if (option.currentValue === value) continue
+      try {
+        record.state.configOptions = await this.#requestConfigChange(active, sessionId, configId, value)
+      }
+      catch (_staleConfig) {
+        // A provider catalog change made the remembered choice unavailable for this new session.
+        record.desiredConfig.delete(configId)
+      }
+    }
   }
 
   #permissionResponse(params: RequestPermissionRequest): RequestPermissionResponse {
@@ -716,9 +889,13 @@ export class AcpService {
     if (workspaceId === undefined) return
     const record = this.#records.get(workspaceId)
     if (record === undefined) return
+    const update = params.update
+    if (update.sessionUpdate === 'config_option_update') {
+      this.#applyConfigOptions(record, update.configOptions)
+      return
+    }
     const assistant = activeAssistantMessage(record)
     if (assistant === undefined) return
-    const update = params.update
     if (update.sessionUpdate === 'agent_message_chunk') {
       const text = contentBlockText(update.content)
       if (text !== null) assistant.text += text

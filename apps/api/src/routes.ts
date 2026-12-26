@@ -4,6 +4,7 @@
  */
 
 import {
+  acpConfigSchema,
   acpSendSchema,
   acpWorkspaceRequestSchema,
   codegenSchema,
@@ -218,9 +219,16 @@ export function createApiRouter(app: Application): Router {
     if (requested === null) return app.services.acp.state(app.services.workspaces.activeId())
     return app.services.acp.state(workspaceIdSchema.parse(requested))
   })
+  register('POST', '/api/acp/connect', async ctx => app.services.acp.connect(
+    validateInput(acpWorkspaceRequestSchema, ctx.body, 'acp').workspaceId,
+  ))
   register('POST', '/api/acp/send', ctx => app.services.acp.send(
     validateInput(acpSendSchema, ctx.body, 'acpSend'),
   ))
+  register('POST', '/api/acp/config', async (ctx) => {
+    const input = validateInput(acpConfigSchema, ctx.body, 'acpConfig')
+    return app.services.acp.setConfig(input.workspaceId, input.configId, input.value)
+  })
   register('POST', '/api/acp/cancel', ctx => app.services.acp.cancel(
     validateInput(acpWorkspaceRequestSchema, ctx.body, 'acp').workspaceId,
   ))

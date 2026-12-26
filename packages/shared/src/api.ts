@@ -216,6 +216,14 @@ export const acpSendSchema = z.object({
 })
 export type AcpSendInput = z.infer<typeof acpSendSchema>
 
+/** Change one advertised ACP session configuration option for a workspace. */
+export const acpConfigSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  configId: z.string().trim().min(1).max(128),
+  value: z.union([z.string().max(2048), z.boolean()]),
+})
+export type AcpConfigInput = z.infer<typeof acpConfigSchema>
+
 /** Parsed cURL import request. */
 export const curlImportSchema = z.object({
   text: z.string().trim().min(1).max(200000),

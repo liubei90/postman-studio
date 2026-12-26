@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type {
   AcpAssistantMessage,
+  AcpConfigOptionView,
   AcpToolCallView,
   AcpWorkspaceState,
 } from '@postman-studio/shared'
@@ -33,7 +34,12 @@ function isCancelled(guard: CancelGuard): boolean {
   return guard.cancelled
 }
 
-function statusKey(state: AcpWorkspaceState | null, loading: boolean): 'idle' | 'starting' | 'running' | 'ready' | 'error' {
+function statusKey(
+  state: AcpWorkspaceState | null,
+  loading: boolean,
+  connecting: boolean,
+): 'idle' | 'starting' | 'running' | 'ready' | 'error' {
+  if (connecting) return 'starting'
   if (loading && state === null) return 'idle'
   if (state === null) return 'idle'
   if (state.status === 'error') return 'error'
@@ -42,7 +48,8 @@ function statusKey(state: AcpWorkspaceState | null, loading: boolean): 'idle' | 
   return 'idle'
 }
 
-function statusLabel(state: AcpWorkspaceState | null, loading: boolean): string {
+function statusLabel(state: AcpWorkspaceState | null, loading: boolean, connecting: boolean): string {
+  if (connecting) return t('acp.status.starting')
   if (loading && state === null) return t('common.loading')
   if (state === null) return t('acp.status.ready')
   if (state.status === 'error') return t('acp.status.error')
@@ -57,6 +64,90 @@ function toolStatusLabel(status: string): string {
     case 'in_progress': return t('acp.toolStatus.inProgress')
     default: return t('acp.toolStatus.pending')
   }
+}
+
+function configOptionLabel(option: AcpConfigOptionView): string {
+  if (option.id === 'model') return t('acp.config.model')
+  if (option.id === 'reasoning_effort') return t('acp.config.reasoningEffort')
+  return option.name
+}
+
+function ConfigOptionChoices({ option }: { option: AcpConfigOptionView }): ReactNode {
+  if (option.type === 'boolean') {
+    return (
+      <>
+        <option value="true">{t('acp.config.on')}</option>
+        <option value="false">{t('acp.config.off')}</option>
+      </>
+    )
+  }
+  return (
+    <>
+      {option.groups.map((group) => {
+        const choices = group.options.map(choice => (
+          <option key={choice.value} value={choice.value}>{choice.name}</option>
+        ))
+        if (group.name === '') {
+          return <Fragment key={group.group}>{choices}</Fragment>
+        }
+        return <optgroup key={group.group} label={group.name}>{choices}</optgroup>
+      })}
+    </>
+  )
+}
+
+interface AcpConfigBarProps {
+  state: AcpWorkspaceState | null
+  loading: boolean
+  connecting: boolean
+  savingConfig: string | null
+  resetting: boolean
+  onConfigChange: (option: AcpConfigOptionView, rawValue: string) => void
+}
+
+function AcpConfigBar({
+  state,
+  loading,
+  connecting,
+  savingConfig,
+  resetting,
+  onConfigChange,
+}: AcpConfigBarProps): ReactNode {
+  if (connecting || (state === null && loading)) {
+    return (
+      <div className="pm-acp-config">
+        <div className="pm-acp-config-loading" role="status">
+          <span className="pm-spinner pm-spinner-xs" aria-hidden="true" />
+          <span>{t('acp.config.loading')}</span>
+        </div>
+      </div>
+    )
+  }
+  if (state === null || state.configOptions.length === 0) {
+    return (
+      <div className="pm-acp-config">
+        <div className="pm-acp-config-empty">{t('acp.config.unavailable')}</div>
+      </div>
+    )
+  }
+  return (
+    <div className="pm-acp-config" role="group" aria-label={t('acp.config.title')}>
+      {state.configOptions.map(option => (
+        <label key={option.id} className="pm-acp-config-field">
+          <span className="pm-acp-config-label">{configOptionLabel(option)}</span>
+          <select
+            className="pm-acp-select"
+            aria-label={configOptionLabel(option)}
+            value={String(option.currentValue)}
+            disabled={state.running || resetting || savingConfig !== null}
+            onChange={(event) => { onConfigChange(option, event.target.value) }}
+          >
+            <ConfigOptionChoices option={option} />
+          </select>
+        </label>
+      ))}
+    </div>
+  )
 }
 
 function ToolCallCard({ tool }: { tool: AcpToolCallView }): ReactNode {
@@ -136,17 +227,19 @@ export function AcpPanel({ workspaceId, onClose }: AcpPanelProps): ReactNode {
   const { data, refresh } = useApp()
   const [state, setState] = useState<AcpWorkspaceState | null>(null)
   const [loading, setLoading] = useState(true)
+  const [connecting, setConnecting] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [savingConfig, setSavingConfig] = useState<string | null>(null)
   const messageListRef = useRef<HTMLDivElement | null>(null)
   const wasRunning = useRef(false)
   const running = state?.running === true
   const workspaceName = data?.workspaces.find(item => item.id === workspaceId)?.name ?? t('common.workspace')
-  const dotStatus = statusKey(state, loading)
+  const dotStatus = statusKey(state, loading, connecting)
 
   useEffect(() => {
     const guard = { cancelled: false }
@@ -157,13 +250,27 @@ export function AcpPanel({ workspaceId, onClose }: AcpPanelProps): ReactNode {
         if (isCancelled(guard)) return
         setState(next)
         setRequestError(null)
+        setLoading(false)
+        if (!isCancelled(guard) && next.status === 'idle' && next.sessionId === null && !next.running) {
+          setConnecting(true)
+          try {
+            const connected = await api.post<AcpWorkspaceState>('/api/acp/connect', { workspaceId })
+            if (isCancelled(guard)) return
+            setState(connected)
+            setRequestError(null)
+          }
+          catch (error) {
+            if (!isCancelled(guard)) setRequestError(errorMessage(error))
+          }
+          finally {
+            if (!isCancelled(guard)) setConnecting(false)
+          }
+        }
       }
       catch (error) {
         if (isCancelled(guard)) return
         setRequestError(errorMessage(error))
-      }
-      finally {
-        if (!isCancelled(guard)) setLoading(false)
+        setLoading(false)
       }
     })()
     return () => { guard.cancelled = true }
@@ -275,12 +382,47 @@ export function AcpPanel({ workspaceId, onClose }: AcpPanelProps): ReactNode {
       setDraft('')
       setRequestError(null)
       setCancelling(false)
+      if (next.status === 'idle' && !next.running) {
+        setConnecting(true)
+        try {
+          const connected = await api.post<AcpWorkspaceState>('/api/acp/connect', { workspaceId })
+          setState(connected)
+          setRequestError(null)
+        }
+        catch (error) {
+          setRequestError(errorMessage(error))
+        }
+        finally {
+          setConnecting(false)
+        }
+      }
     }
     catch (error) {
       setRequestError(errorMessage(error))
     }
     finally {
       setResetting(false)
+    }
+  }
+
+  const changeConfig = async (option: AcpConfigOptionView, rawValue: string): Promise<void> => {
+    if (savingConfig !== null || state?.running === true) return
+    const value: string | boolean = option.type === 'boolean' ? rawValue === 'true' : rawValue
+    setSavingConfig(option.id)
+    try {
+      const next = await api.post<AcpWorkspaceState>('/api/acp/config', {
+        workspaceId,
+        configId: option.id,
+        value,
+      })
+      setState(next)
+      setRequestError(null)
+    }
+    catch (error) {
+      setRequestError(errorMessage(error))
+    }
+    finally {
+      setSavingConfig(null)
     }
   }
 
@@ -307,7 +449,7 @@ export function AcpPanel({ workspaceId, onClose }: AcpPanelProps): ReactNode {
           </div>
           <div className="pm-acp-subtitle">
             <span className="pm-acp-dot" data-status={dotStatus} aria-hidden="true" />
-            <span>{statusLabel(state, loading)}</span>
+            <span>{statusLabel(state, loading, connecting)}</span>
           </div>
         </div>
         <div className="pm-acp-header-actions">
@@ -338,6 +480,14 @@ export function AcpPanel({ workspaceId, onClose }: AcpPanelProps): ReactNode {
         <Folder size={12} aria-hidden="true" />
         <span className="pm-acp-scope-label">{t('acp.workspaceScope', { name: workspaceName })}</span>
       </div>
+      <AcpConfigBar
+        state={state}
+        loading={loading}
+        connecting={connecting}
+        savingConfig={savingConfig}
+        resetting={resetting}
+        onConfigChange={(option, value) => { void changeConfig(option, value) }}
+      />
       <div className="pm-acp-body" ref={messageListRef} role="log" aria-live="polite" aria-busy={loading || running}>
         {state === null && loading && (
           <div className="pm-acp-centered" role="status">

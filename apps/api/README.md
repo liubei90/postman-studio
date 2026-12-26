@@ -22,7 +22,7 @@
 - `/api/environments/*`、`/api/import/*`、`/api/curl/import`:环境、Postman JSON 与 cURL 导入导出。
 - `/api/http/send`、`/api/http-file/send`、`/api/codegen`、`/api/runner/run`:请求执行、HTTP 文件请求执行、代码生成与集合运行。
 - `/api/history/*`、`/api/cookies/*`:历史与 Cookie 罐。
-- `/api/acp/state`、`/api/acp/send`、`/api/acp/cancel`、`/api/acp/reset`:读取 ACP 对话状态、提交 prompt、取消当前 turn 与清空工作区对话/ACP session。
+- `/api/acp/state`、`/api/acp/connect`、`/api/acp/config`、`/api/acp/send`、`/api/acp/cancel`、`/api/acp/reset`:读取 ACP 对话状态、预先建立 session 加载模型选项、修改模型或推理强度、提交 prompt、取消当前 turn 与清空工作区对话/ACP session。
 - `/mcp`:Streamable HTTP MCP 端点;URL 携带进程随机 token 与 `workspaceId`,由 ACP session 挂载给 Agent,不由浏览器直接调用。
 
 ## ACP 与 MCP
@@ -30,6 +30,7 @@
 - `AcpService` 通过 `@agentclientprotocol/sdk` 启动并管理一个 ACP stdio 子进程,完成 `initialize`、`session/new`、`session/prompt`、`session/cancel` 与 `session/close`。每个工作区拥有独立 session、消息与工具调用状态;同一进程可承载多个工作区 session。应用关闭时结束 stdin、在宽限期内等待退出并回收子进程。
 - `session/new` 将 `/mcp` 作为 HTTP MCP server 挂载给 Agent,cwd 默认使用数据目录下的 `acp-workspace`。`McpService` 为每个 Host 进程生成随机 token;收到 `/mcp` 请求时校验 token 与 `workspaceId`,再把工具绑定到该工作区。所有工具校验目标资源属于绑定工作区,越界访问返回 `NOT_FOUND`。
 - `mcp-tools.ts` 暴露工作区概览、集合/文件夹/请求/环境/HTTP 文件/历史/Cookie 的查询与写入(含复制、导入导出)、`send_request`、`send_http_file_request`、`run_collection`、`set_active_environment` 与 `generate_code`;写操作复用 `CollectionService`、`EnvironmentService`、`HttpService`、`HttpFileService`、`RunnerService`、`TransferService` 与 `CodegenService`。
+- 模型与推理强度来自 ACP 标准 `session/set_config_option` 选项:`session/new` 返回的 `model`(按 provider 分组的模型列表)与可选的 `reasoning_effort` 投影到 `AcpWorkspaceState.configOptions`;`POST /api/acp/connect` 可在无 prompt 时先建立 session 加载选项,`POST /api/acp/config` 校验选项与取值后调用 `session/set_config_option`。成功选择按工作区在 Host 内存中记住,并在 `reset` 后的新 session 上自动重放;运行中的 turn 禁止修改,Agent 的 `config_option_update` 通知同步更新选项。
 - 自动权限批准默认开启,`allow_once` 优先于 `allow_always`;关闭后所有权限请求返回 `cancelled`。ACP 启动、prompt 或取消失败写入 `AcpWorkspaceState.error` 与对应的 Assistant 消息;MCP 工具错误通过 `CallToolResult.isError` 文本返回。
 
 | 变量 | 默认值 | 说明 |

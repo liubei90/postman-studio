@@ -10,13 +10,13 @@ Postman Studio 是一个本地优先的 Postman 风格 API 客户端:前端只�
 - **界面布局**:移除顶部栏;workspace 切换在左侧面板顶部(收起后位于图标栏),搜索/主题/设置/Cookie 收进图标栏(移动端在侧栏底部);侧栏可折叠并持久化。
 - **集合与请求**:工作区、文件夹集合与 HTTP 文件集合、嵌套文件夹、请求增删改查/复制/重命名;标签页、草稿与布局刷新后恢复;支持 Postman v2.1 导入导出与 cURL 导入/Copy as cURL。
 - **HTTP 文件集合**:`.http` 文本集合支持 `@变量 = 值`、注释、`###` 分隔/请求名、请求头与 JSON/文本体;CodeMirror 编辑器带语法着色与保存,请求上方有 Run 按钮,响应内联显示在下方,长响应自动折叠并可 Preview 查看完整 Body/Headers/Raw Response。
-- **ACP 助手**:经 DSH ACP 与 `/mcp` 操作当前工作区;见 [配置](apps/api/README.md)。
+- **ACP 助手**:经 DSH ACP 与 `/mcp` 操作当前工作区,可选模型与推理;见 [配置](apps/api/README.md)。
 - **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 访问令牌)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
 - **变量与脚本**:全局、集合、环境、Local/iterationData 优先级解析与 `{{$guid}}` 等动态变量;请求与集合级 Pre-request / Tests 脚本,提供 `pm.environment`、`pm.globals`、`pm.collectionVariables`、`pm.variables`、`pm.iterationData`、`pm.request`、`pm.response`、`pm.test`、`pm.expect`(Chai)、`pm.sendRequest`、`pm.execution.setNextRequest` 与 console 捕获。
 - **Response**:状态/耗时/大小、Pretty/Raw/Preview、JSON 语法着色、Headers、Cookies、Test Results、原始 HTTP 请求与响应(请求行/请求头/请求体、状态行/响应头/响应体)、重定向步骤、截断提示,保存响应体或完整响应。
 - **原始 HTTP 报文**:发送前可从 Send 菜单/工具栏预览解析后的请求报文;发送后 Response 的 Raw Request/Raw Response 标签展示实际请求与响应(行/头/体),可复制;二进制按 base64 展示,截断给出标记。
 - **环境与历史**:环境/Globals 变量表(Initial/Current、Secret、启用开关)、激活环境切换;请求历史搜索、重放与删除。
-- **其他工具**:Collection Runner(迭代、延迟、数据文件、停止策略、下一请求与汇总)、Cookie 管理器、代码生成(14 种语言)、全局搜索、浅色/深色主题、设置与数据清理。
+- **其他工具**:Collection Runner(迭代、延迟、数据文件、停止策略、下一请求与汇总)、Cookie 管理器、代码生成(14 种语言)、全局搜索、主题、设置与清理。
 
 ## 快速开始
 

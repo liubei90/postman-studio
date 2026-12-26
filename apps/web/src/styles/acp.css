@@ -115,6 +115,68 @@
   white-space: nowrap;
 }
 
+.pm-acp-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 14px 9px;
+  border-bottom: 1px solid var(--pm-border);
+  background: var(--pm-bg-subtle);
+  flex: none;
+}
+
+.pm-acp-config-field {
+  display: flex;
+  flex: 1 1 130px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pm-acp-config-label {
+  color: var(--pm-text-secondary);
+  font-size: 10.5px;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.pm-acp-select {
+  width: 100%;
+  height: 28px;
+  min-width: 0;
+  padding: 0 22px 0 8px;
+  border: 1px solid var(--pm-input-border);
+  border-radius: 6px;
+  background: var(--pm-input-bg);
+  color: var(--pm-text);
+  font: inherit;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+
+.pm-acp-select:focus {
+  outline: none;
+  border-color: var(--pm-blue);
+  box-shadow: var(--pm-focus-ring);
+}
+
+.pm-acp-select:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.pm-acp-config-loading,
+.pm-acp-config-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  color: var(--pm-text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
 .pm-acp-body {
   flex: 1;
   min-height: 0;

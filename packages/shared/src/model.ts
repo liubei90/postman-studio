@@ -494,6 +494,31 @@ export interface AcpAssistantMessage {
 /** One message shown by the ACP assistant panel. */
 export type AcpMessage = AcpUserMessage | AcpAssistantMessage
 
+/** One choice in an ACP select configuration option. */
+export interface AcpConfigChoice {
+  value: string
+  name: string
+  description: string | null
+}
+
+/** One provider group (or ungrouped fallback) in an ACP select configuration option. */
+export interface AcpConfigGroup {
+  group: string
+  name: string
+  options: AcpConfigChoice[]
+}
+
+/** One ACP session configuration option projected for the assistant panel. */
+export interface AcpConfigOptionView {
+  id: string
+  name: string
+  description: string | null
+  category: string | null
+  type: 'select' | 'boolean'
+  currentValue: string | boolean
+  groups: AcpConfigGroup[]
+}
+
 /** ACP assistant state for one Postman Studio workspace. */
 export interface AcpWorkspaceState {
   workspaceId: WorkspaceId
@@ -502,6 +527,7 @@ export interface AcpWorkspaceState {
   sessionId: string | null
   agentName: string | null
   agentVersion: string | null
+  configOptions: AcpConfigOptionView[]
   messages: AcpMessage[]
   error: string | null
 }
