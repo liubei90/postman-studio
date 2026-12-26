@@ -15,6 +15,7 @@ if (typeof echoUrl !== 'string' || echoUrl === '') throw new Error('missing echo
 const sessions = new Map()
 const MODEL_FAST = JSON.stringify(['mock-provider', 'mock-fast'])
 const MODEL_PRO = JSON.stringify(['mock-provider', 'mock-pro'])
+const MODEL_ALT = JSON.stringify(['mock-alt', 'mock-alt'])
 const MODEL_OPTIONS = [
   {
     group: 'mock-provider',
@@ -22,6 +23,13 @@ const MODEL_OPTIONS = [
     options: [
       { value: MODEL_FAST, name: 'Mock Fast', description: 'Fast mock model' },
       { value: MODEL_PRO, name: 'Mock Pro', description: 'Pro mock model' },
+    ],
+  },
+  {
+    group: 'mock-alt',
+    name: 'Alternate Provider',
+    options: [
+      { value: MODEL_ALT, name: 'Mock Alt', description: 'Alternate mock model' },
     ],
   },
 ]
@@ -40,6 +48,7 @@ function sessionConfigOptions(session) {
 
 function sessionModelName(session) {
   if (session.modelValue === MODEL_PRO) return 'Mock Pro'
+  if (session.modelValue === MODEL_ALT) return 'Mock Alt'
   return 'Mock Fast'
 }
 
@@ -206,7 +215,7 @@ acp.agent({ name: 'mock-acp-agent' })
     const session = sessions.get(ctx.params.sessionId)
     if (session === undefined) throw new Error('unknown session ' + ctx.params.sessionId)
     if (ctx.params.configId === 'model') {
-      const valid = MODEL_OPTIONS[0].options.some(option => option.value === ctx.params.value)
+      const valid = MODEL_OPTIONS.some(group => group.options.some(option => option.value === ctx.params.value))
       if (!valid) throw new Error('unknown model value ' + ctx.params.value)
       session.modelValue = ctx.params.value
     }

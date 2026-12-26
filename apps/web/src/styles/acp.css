@@ -134,11 +134,35 @@
   min-width: 0;
 }
 
+.pm-acp-config-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
 .pm-acp-config-label {
   color: var(--pm-text-secondary);
   font-size: 10.5px;
   line-height: 1.3;
   font-weight: 500;
+  flex: none;
+}
+
+.pm-acp-config-group {
+  min-width: 0;
+  max-width: 65%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--pm-bg-active);
+  color: var(--pm-text-secondary);
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pm-acp-select {

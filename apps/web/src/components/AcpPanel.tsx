@@ -72,6 +72,22 @@ function configOptionLabel(option: AcpConfigOptionView): string {
   return option.name
 }
 
+function configGroupLabel(group: { group: string; name: string }): string {
+  const name = group.name.trim()
+  if (name !== '') return name
+  return group.group
+}
+
+function selectedConfigGroup(option: AcpConfigOptionView): string | null {
+  if (option.type !== 'select' || typeof option.currentValue !== 'string') return null
+  for (const group of option.groups) {
+    if (!group.options.some(choice => choice.value === option.currentValue)) continue
+    if (group.name.trim() === '' && group.group === 'default') return null
+    return configGroupLabel(group)
+  }
+  return null
+}
+
 function ConfigOptionChoices({ option }: { option: AcpConfigOptionView }): ReactNode {
   if (option.type === 'boolean') {
     return (
@@ -87,10 +103,10 @@ function ConfigOptionChoices({ option }: { option: AcpConfigOptionView }): React
         const choices = group.options.map(choice => (
           <option key={choice.value} value={choice.value}>{choice.name}</option>
         ))
-        if (group.name === '') {
+        if (group.name.trim() === '' && group.group === 'default') {
           return <Fragment key={group.group}>{choices}</Fragment>
         }
-        return <optgroup key={group.group} label={group.name}>{choices}</optgroup>
+        return <optgroup key={group.group} label={configGroupLabel(group)}>{choices}</optgroup>
       })}
     </>
   )
@@ -132,20 +148,28 @@ function AcpConfigBar({
   }
   return (
     <div className="pm-acp-config" role="group" aria-label={t('acp.config.title')}>
-      {state.configOptions.map(option => (
-        <label key={option.id} className="pm-acp-config-field">
-          <span className="pm-acp-config-label">{configOptionLabel(option)}</span>
-          <select
-            className="pm-acp-select"
-            aria-label={configOptionLabel(option)}
-            value={String(option.currentValue)}
-            disabled={state.running || resetting || savingConfig !== null}
-            onChange={(event) => { onConfigChange(option, event.target.value) }}
-          >
-            <ConfigOptionChoices option={option} />
-          </select>
-        </label>
-      ))}
+      {state.configOptions.map((option) => {
+        const selectedGroup = selectedConfigGroup(option)
+        return (
+          <label key={option.id} className="pm-acp-config-field">
+            <span className="pm-acp-config-label-row">
+              <span className="pm-acp-config-label">{configOptionLabel(option)}</span>
+              {selectedGroup !== null && (
+                <span className="pm-acp-config-group" title={selectedGroup}>{selectedGroup}</span>
+              )}
+            </span>
+            <select
+              className="pm-acp-select"
+              aria-label={configOptionLabel(option)}
+              value={String(option.currentValue)}
+              disabled={state.running || resetting || savingConfig !== null}
+              onChange={(event) => { onConfigChange(option, event.target.value) }}
+            >
+              <ConfigOptionChoices option={option} />
+            </select>
+          </label>
+        )
+      })}
     </div>
   )
 }

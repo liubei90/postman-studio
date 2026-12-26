@@ -119,10 +119,12 @@ describe('ACP assistant integration', () => {
     expect(connected.sessionId).toMatch(/^mock-session-/)
     const modelOption = connected.configOptions.find(option => option.id === 'model')
     expect(modelOption).toMatchObject({ name: 'Model', type: 'select', category: 'model' })
-    expect(modelOption?.groups).toHaveLength(1)
+    expect(modelOption?.groups).toHaveLength(2)
     expect(modelOption?.groups[0]?.name).toBe('Mock Provider')
+    expect(modelOption?.groups[1]?.name).toBe('Alternate Provider')
     const modelChoices = modelOption?.groups[0]?.options ?? []
     expect(modelChoices.map(choice => choice.name)).toEqual(['Mock Fast', 'Mock Pro'])
+    expect(modelOption?.groups[1]?.options.map(choice => choice.name)).toEqual(['Mock Alt'])
     expect(modelOption?.currentValue).toBe(JSON.stringify(['mock-provider', 'mock-fast']))
     const reasoningOption = connected.configOptions.find(option => option.id === 'reasoning_effort')
     expect(reasoningOption).toMatchObject({ name: 'Reasoning effort', type: 'select', currentValue: 'medium' })
