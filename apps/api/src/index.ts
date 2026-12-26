@@ -24,7 +24,7 @@ export async function startHost(): Promise<{ app: Application; running: RunningS
     running = await listen(app)
   }
   catch (error) {
-    app.close()
+    await app.close()
     throw error
   }
   let stopping = false
@@ -41,7 +41,7 @@ export async function startHost(): Promise<{ app: Application; running: RunningS
       await running.close()
     }
     finally {
-      app.close()
+      await app.close()
       clearTimeout(forceTimer)
     }
   }

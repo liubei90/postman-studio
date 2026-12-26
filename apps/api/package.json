@@ -10,6 +10,9 @@
     "start": "node lib/index.js"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
+    "@modelcontextprotocol/node": "2.0.0",
+    "@modelcontextprotocol/server": "2.2.0",
     "@postman-studio/shared": "workspace:*",
     "chai": "^6.3.0",
     "undici": "^8.14.1",
@@ -17,6 +20,7 @@
   },
   "description": "Postman Studio host: HTTP execution, persistence and import/export services",
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.2.0",
     "@types/chai": "^5.2.3"
   }
 }

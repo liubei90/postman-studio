@@ -461,6 +461,51 @@ export interface HttpFileTabState {
 /** Tab persisted in workspace UI state. */
 export type WorkspaceTab = RequestTabState | ViewTabState | HttpFileTabState
 
+/** One tool activity surfaced from an ACP session update. */
+export interface AcpToolCallView {
+  toolCallId: string
+  title: string
+  kind: string | null
+  status: string
+  detail: string | null
+}
+
+/** One user prompt in an ACP conversation. */
+export interface AcpUserMessage {
+  id: string
+  role: 'user'
+  text: string
+  at: string
+}
+
+/** One assistant turn in an ACP conversation, including thoughts and tool activity. */
+export interface AcpAssistantMessage {
+  id: string
+  role: 'assistant'
+  text: string
+  thought: string
+  status: 'streaming' | 'complete' | 'cancelled' | 'error'
+  stopReason: string | null
+  error: string | null
+  toolCalls: AcpToolCallView[]
+  at: string
+}
+
+/** One message shown by the ACP assistant panel. */
+export type AcpMessage = AcpUserMessage | AcpAssistantMessage
+
+/** ACP assistant state for one Postman Studio workspace. */
+export interface AcpWorkspaceState {
+  workspaceId: WorkspaceId
+  status: 'idle' | 'starting' | 'running' | 'error'
+  running: boolean
+  sessionId: string | null
+  agentName: string | null
+  agentVersion: string | null
+  messages: AcpMessage[]
+  error: string | null
+}
+
 /** Persisted layout and tab state for one workspace. */
 export interface WorkspaceUiState {
   activeEnvironmentId: EnvironmentId | null

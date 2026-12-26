@@ -7,12 +7,13 @@
 - `src/index.ts` / `src/application.ts`:启动配置、依赖装配、优雅关闭与客户端启动快照。
 - `src/routes.ts` / `src/router.ts` / `src/server.ts`:薄控制器、路径参数分发、静态前端托管与统一 `ApiEnvelope` 错误映射。
 - `src/services/`:业务规则。`http-service` 负责变量解析、URL/Header/Body/Auth 构建、undici 发包、重定向、Cookie 罐、响应截断与历史记录;`script-runner` 提供 `node:vm` 中的 Postman 脚本 API;`collection-service`、`environment-service`、`workspace-service` 处理资源写入;`transfer-service` 处理 Postman v2.1 导入导出;`curl-import`、`codegen-service`、`runner-service` 提供导入、代码片段与集合运行。
+- `src/services/acp-service.ts`、`mcp-service.ts`、`mcp-tools.ts`:`AcpService` 以 stdio 管理一个 `dsh --profile acp` 子进程并按工作区维护 ACP session;`McpService` 在 `/mcp` 提供受进程 token 保护的 Streamable HTTP MCP 端点;`mcp-tools` 将工作区资源工具绑定到现有 Service 与 Repository。
 - `src/repositories/`:基于 `node:sqlite` 的 SQL 访问,JSON 列在读取时经 Zod 校验。
 - `src/db/`:连接打开、事务助手与只向前执行的迁移运行器;迁移文件位于 `migrations/`。
 
 ## 运行
 
-`pnpm run build:artifacts` 编译后,`pnpm start` 启动 `lib/index.js`。环境变量见仓库根 [README](../../README.md)。
+`pnpm run build:artifacts` 编译后,`pnpm start` 启动 `lib/index.js`。环境变量见仓库根 [README](../../README.md) 与下方 ACP 配置表。
 
 ## 端点分组
 
@@ -21,9 +22,29 @@
 - `/api/environments/*`、`/api/import/*`、`/api/curl/import`:环境、Postman JSON 与 cURL 导入导出。
 - `/api/http/send`、`/api/http-file/send`、`/api/codegen`、`/api/runner/run`:请求执行、HTTP 文件请求执行、代码生成与集合运行。
 - `/api/history/*`、`/api/cookies/*`:历史与 Cookie 罐。
+- `/api/acp/state`、`/api/acp/send`、`/api/acp/cancel`、`/api/acp/reset`:读取 ACP 对话状态、提交 prompt、取消当前 turn 与清空工作区对话/ACP session。
+- `/mcp`:Streamable HTTP MCP 端点;URL 携带进程随机 token 与 `workspaceId`,由 ACP session 挂载给 Agent,不由浏览器直接调用。
+
+## ACP 与 MCP
+
+- `AcpService` 通过 `@agentclientprotocol/sdk` 启动并管理一个 ACP stdio 子进程,完成 `initialize`、`session/new`、`session/prompt`、`session/cancel` 与 `session/close`。每个工作区拥有独立 session、消息与工具调用状态;同一进程可承载多个工作区 session。应用关闭时结束 stdin、在宽限期内等待退出并回收子进程。
+- `session/new` 将 `/mcp` 作为 HTTP MCP server 挂载给 Agent,cwd 默认使用数据目录下的 `acp-workspace`。`McpService` 为每个 Host 进程生成随机 token;收到 `/mcp` 请求时校验 token 与 `workspaceId`,再把工具绑定到该工作区。所有工具校验目标资源属于绑定工作区,越界访问返回 `NOT_FOUND`。
+- `mcp-tools.ts` 暴露工作区概览、集合/文件夹/请求/环境/HTTP 文件/历史/Cookie 的查询与写入(含复制、导入导出)、`send_request`、`send_http_file_request`、`run_collection`、`set_active_environment` 与 `generate_code`;写操作复用 `CollectionService`、`EnvironmentService`、`HttpService`、`HttpFileService`、`RunnerService`、`TransferService` 与 `CodegenService`。
+- 自动权限批准默认开启,`allow_once` 优先于 `allow_always`;关闭后所有权限请求返回 `cancelled`。ACP 启动、prompt 或取消失败写入 `AcpWorkspaceState.error` 与对应的 Assistant 消息;MCP 工具错误通过 `CallToolResult.isError` 文本返回。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `POSTMAN_STUDIO_ACP` | `1` | 启用 ACP 助手;设为 `0` 时 `/api/acp/state` 返回禁用错误且 `/api/acp/send` 返回 400 |
+| `POSTMAN_STUDIO_ACP_COMMAND` | 自动检测 | ACP 服务可执行文件;未设置时使用 `DSH_INSTALL_DIR/lib/bin.js`(通过 `DSH_NODE_EXECUTABLE` 或当前 Node 运行),否则使用 PATH 上的 `dsh` |
+| `POSTMAN_STUDIO_ACP_ARGS` | 见说明 | JSON 字符串数组;显式命令默认 `["--profile","acp"]`,自动检测 DSH 时默认 `["<bin.js>","--profile","acp"]` |
+| `POSTMAN_STUDIO_ACP_CWD` | `<dataDir>/acp-workspace` | ACP session 的 cwd 与子进程工作目录;启动时自动创建 |
+| `POSTMAN_STUDIO_ACP_AUTO_APPROVE` | `1` | 是否自动允许 ACP 工具权限请求;设为 `0` 时全部拒绝 |
+| `POSTMAN_STUDIO_ACP_TIMEOUT_MS` | `600000` | 单次 ACP prompt 超时毫秒数;取消请求另有 5 秒宽限,超时后写入错误 |
+| `POSTMAN_STUDIO_MCP_MAX_CHARS` | `200000` | 单个 MCP 工具文本结果上限;超出时截断并附提示 |
 
 ## 失败语义
 
 - 请求校验失败返回 `400 BAD_REQUEST`;缺失实体返回 `404 NOT_FOUND`;错误方法返回 `405 METHOD_NOT_ALLOWED`。
 - 发送请求时的 DNS、TLS、超时、无效 URL、未解析脚本错误等作为 `HttpResponseData.error` 返回在正常信封内,并写入历史。
 - 所有响应为 `ApiEnvelope<T>`;内部错误只记录到 Host 日志,不向客户端暴露堆栈或 SQL。
+- `/mcp` 缺少或提供错误 token 时返回 `401` JSON-RPC 错误,未知工作区返回 `404`;MCP 工具内部业务失败以 `isError` 文本返回而不修改 Host 路由语义。

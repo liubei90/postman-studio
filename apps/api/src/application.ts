@@ -23,11 +23,13 @@ import { CookieRepository } from './repositories/cookie-repository.js'
 import { EnvironmentRepository } from './repositories/environment-repository.js'
 import { HistoryRepository } from './repositories/history-repository.js'
 import { WorkspaceRepository } from './repositories/workspace-repository.js'
+import { AcpService } from './services/acp-service.js'
 import { CodegenService } from './services/codegen-service.js'
 import { CollectionService } from './services/collection-service.js'
 import { EnvironmentService } from './services/environment-service.js'
 import { HttpService } from './services/http-service.js'
 import { HttpFileService } from './services/http-file-service.js'
+import { McpService } from './services/mcp-service.js'
 import { RunnerService } from './services/runner-service.js'
 import { TransferService } from './services/transfer-service.js'
 import { WorkspaceService } from './services/workspace-service.js'
@@ -51,6 +53,8 @@ export interface AppServices {
   transfer: TransferService
   codegen: CodegenService
   runner: RunnerService
+  mcp: McpService
+  acp: AcpService
 }
 
 /** One host application instance. */
@@ -61,7 +65,7 @@ export interface Application {
   services: AppServices
   snapshot(): AppSnapshot
   history(id: string): HistoryRecord
-  close(): void
+  close(): Promise<void>
 }
 
 /**
@@ -93,6 +97,23 @@ export function createApplication(config: HostConfig): Application {
   const transferService = new TransferService(collectionService, repos.collections, environmentService, repos.environments)
   const codegenService = new CodegenService(httpService)
   const runnerService = new RunnerService(repos.collections, httpService)
+  const mcpService = new McpService({
+    config,
+    workspaces: repos.workspaces,
+    collections: repos.collections,
+    environments: repos.environments,
+    history: repos.history,
+    cookies: repos.cookies,
+    collectionService,
+    environmentService,
+    workspaceService,
+    httpService,
+    httpFileService,
+    runnerService,
+    transferService,
+    codegenService,
+  })
+  const acpService = new AcpService({ config, workspaces: repos.workspaces, mcp: mcpService })
   const services: AppServices = {
     workspaces: workspaceService,
     collections: collectionService,
@@ -102,10 +123,12 @@ export function createApplication(config: HostConfig): Application {
     transfer: transferService,
     codegen: codegenService,
     runner: runnerService,
+    mcp: mcpService,
+    acp: acpService,
   }
   // Ensure the default workspace and its Globals row exist before serving.
   workspaceService.activeId()
-  let closed = false
+  let closePromise: Promise<void> | null = null
   const application: Application = {
     config,
     db,
@@ -117,10 +140,26 @@ export function createApplication(config: HostConfig): Application {
     history(id: string): HistoryRecord {
       return repos.history.get(brand<string, 'HistoryId'>(id))
     },
-    close(): void {
-      if (closed) return
-      closed = true
-      db.close()
+    close(): Promise<void> {
+      if (closePromise !== null) return closePromise
+      closePromise = (async () => {
+        try {
+          await services.acp.close()
+        }
+        catch (error) {
+          console.error('[postman-studio] ACP cleanup failed:', error instanceof Error ? error.message : String(error))
+        }
+        try {
+          await services.mcp.close()
+        }
+        catch (error) {
+          console.error('[postman-studio] MCP cleanup failed:', error instanceof Error ? error.message : String(error))
+        }
+        finally {
+          db.close()
+        }
+      })()
+      return closePromise
     },
   }
   return application

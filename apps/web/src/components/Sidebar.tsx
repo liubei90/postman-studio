@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { HTTP_FILE_TEMPLATE, newId } from '@postman-studio/shared'
@@ -29,12 +30,14 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
 /** Props for the left icon rail. */
 export interface SidebarRailProps {
+  acpOpen: boolean
+  onToggleAcp: () => void
   onOpenSettings: () => void
   onOpenCookies: () => void
   onOpenSearch: () => void
 }
 
-export function SidebarRail({ onOpenSettings, onOpenCookies, onOpenSearch }: SidebarRailProps): ReactNode {
+export function SidebarRail({ acpOpen, onToggleAcp, onOpenSettings, onOpenCookies, onOpenSearch }: SidebarRailProps): ReactNode {
   const { data, ui, activeTab, setUi, setUiUpdater, openRunner, toast } = useApp()
 
   const openHome = (): void => {
@@ -127,6 +130,17 @@ export function SidebarRail({ onOpenSettings, onOpenCookies, onOpenSearch }: Sid
         onClick={onOpenCookies}
       >
         <Cookie size={18} />
+      </button>
+      <button
+        type="button"
+        className="pm-rail-btn"
+        data-active={acpOpen}
+        aria-pressed={acpOpen}
+        title={t('acp.title')}
+        aria-label={t('acp.sidebarLabel')}
+        onClick={onToggleAcp}
+      >
+        <Sparkles size={18} />
       </button>
       <div className="pm-rail-spacer" />
       <button

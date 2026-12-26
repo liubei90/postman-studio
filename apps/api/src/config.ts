@@ -2,7 +2,7 @@
  * Host configuration loaded from environment variables and validated at startup.
  */
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ConfigError } from './errors.js'
@@ -18,6 +18,13 @@ export interface HostConfig {
   shutdownGraceMs: number
   scriptTimeoutMs: number
   historyLimit: number
+  acpEnabled: boolean
+  acpCommand: string
+  acpArgs: string[]
+  acpCwd: string
+  acpAutoApprove: boolean
+  acpPromptTimeoutMs: number
+  mcpMaxResponseChars: number
 }
 
 /**
@@ -35,6 +42,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
   const shutdownGraceMs = parseInteger(env.POSTMAN_STUDIO_SHUTDOWN_GRACE_MS ?? '5000', 'POSTMAN_STUDIO_SHUTDOWN_GRACE_MS', 100, 60000)
   const scriptTimeoutMs = parseInteger(env.POSTMAN_STUDIO_SCRIPT_TIMEOUT_MS ?? '10000', 'POSTMAN_STUDIO_SCRIPT_TIMEOUT_MS', 100, 300000)
   const historyLimit = parseInteger(env.POSTMAN_STUDIO_HISTORY_LIMIT ?? '500', 'POSTMAN_STUDIO_HISTORY_LIMIT', 10, 100000)
+  const acp = resolveAcpCommand(env)
+  const acpEnabled = parseBoolean(env.POSTMAN_STUDIO_ACP ?? '1', 'POSTMAN_STUDIO_ACP')
+  const acpCwd = resolve(env.POSTMAN_STUDIO_ACP_CWD?.trim() || join(dataDir, 'acp-workspace'))
+  const acpAutoApprove = parseBoolean(env.POSTMAN_STUDIO_ACP_AUTO_APPROVE ?? '1', 'POSTMAN_STUDIO_ACP_AUTO_APPROVE')
+  const acpPromptTimeoutMs = parseInteger(env.POSTMAN_STUDIO_ACP_TIMEOUT_MS ?? '600000', 'POSTMAN_STUDIO_ACP_TIMEOUT_MS', 1000, 3600000)
+  const mcpMaxResponseChars = parseInteger(env.POSTMAN_STUDIO_MCP_MAX_CHARS ?? '200000', 'POSTMAN_STUDIO_MCP_MAX_CHARS', 1000, 2000000)
   return {
     host,
     port,
@@ -45,6 +58,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
     shutdownGraceMs,
     scriptTimeoutMs,
     historyLimit,
+    acpEnabled,
+    acpCommand: acp.command,
+    acpArgs: acp.args,
+    acpCwd,
+    acpAutoApprove,
+    acpPromptTimeoutMs,
+    mcpMaxResponseChars,
   }
 }
 
@@ -70,4 +90,45 @@ function readVersion(): string {
     throw new ConfigError(`Cannot read host package metadata: ${error instanceof Error ? error.message : String(error)}`)
   }
   return '0.0.0'
+}
+
+/** Parse a boolean environment value. */
+function parseBoolean(raw: string, name: string): boolean {
+  const value = raw.trim().toLowerCase()
+  if (value === '1' || value === 'true' || value === 'yes' || value === 'on') return true
+  if (value === '0' || value === 'false' || value === 'no' || value === 'off') return false
+  throw new ConfigError(`${name} must be a boolean (1/0), received "${raw}"`)
+}
+
+/** Resolve the ACP server command from explicit configuration or a DSH source checkout. */
+function resolveAcpCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] } {
+  const configuredArgs = env.POSTMAN_STUDIO_ACP_ARGS?.trim()
+  const explicit = env.POSTMAN_STUDIO_ACP_COMMAND?.trim()
+  if (explicit !== undefined && explicit !== '') {
+    return { command: explicit, args: configuredArgs === undefined || configuredArgs === '' ? ['--profile', 'acp'] : parseStringArray(configuredArgs) }
+  }
+  const installDir = env.DSH_INSTALL_DIR?.trim()
+  if (installDir !== undefined && installDir !== '') {
+    const bin = join(installDir, 'lib', 'bin.js')
+    if (existsSync(bin)) {
+      const node = env.DSH_NODE_EXECUTABLE?.trim() || process.execPath
+      return { command: node, args: configuredArgs === undefined || configuredArgs === '' ? [bin, '--profile', 'acp'] : parseStringArray(configuredArgs) }
+    }
+  }
+  return { command: 'dsh', args: configuredArgs === undefined || configuredArgs === '' ? ['--profile', 'acp'] : parseStringArray(configuredArgs) }
+}
+
+/** Parse a JSON array of command arguments. */
+function parseStringArray(raw: string): string[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  }
+  catch (error) {
+    throw new ConfigError(`POSTMAN_STUDIO_ACP_ARGS must be a JSON string array: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!Array.isArray(parsed) || parsed.some((item: unknown) => typeof item !== 'string')) {
+    throw new ConfigError('POSTMAN_STUDIO_ACP_ARGS must be a JSON string array')
+  }
+  return parsed as string[]
 }

@@ -27,11 +27,12 @@ export interface TestHarness {
  * Create a fresh temporary host instance.
  * @returns Running harness; callers must close it in teardown.
  */
-export async function createHarness(): Promise<TestHarness> {
+export async function createHarness(env: Record<string, string> = {}): Promise<TestHarness> {
   const dir = mkdtempSync(join(tmpdir(), 'postman-studio-test-'))
   const config = loadConfig({
     POSTMAN_STUDIO_DATA_DIR: dir,
     POSTMAN_STUDIO_STATIC_DIR: join(dir, 'web'),
+    ...env,
   })
   const app = createApplication(config)
   let server: RunningServer
@@ -39,7 +40,7 @@ export async function createHarness(): Promise<TestHarness> {
     server = await listen(app, 0, '127.0.0.1')
   }
   catch (error) {
-    app.close()
+    await app.close()
     rmSync(dir, { recursive: true, force: true })
     throw error
   }
@@ -52,7 +53,7 @@ export async function createHarness(): Promise<TestHarness> {
       if (closed) return
       closed = true
       await server.close()
-      app.close()
+      await app.close()
       rmSync(dir, { recursive: true, force: true })
     },
   }

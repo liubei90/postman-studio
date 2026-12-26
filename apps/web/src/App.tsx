@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AlertCircle, Cookie, Globe2, Lock, Terminal } from 'lucide-react'
+import { AlertCircle, Cookie, Globe2, Lock, Sparkles, Terminal } from 'lucide-react'
 import { t } from './i18n'
 import { useApp } from './state/store'
 import { Sidebar, SidebarRail } from './components/Sidebar'
@@ -16,8 +16,17 @@ import { SettingsModal } from './components/SettingsModal'
 import { ImportModal, type ImportView } from './components/ImportModal'
 import { CookiesModal } from './components/CookiesModal'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
+import { AcpPanel } from './components/AcpPanel'
 
-function Footer({ onOpenCookies }: { onOpenCookies: () => void }): ReactNode {
+function Footer({
+  onOpenCookies,
+  acpOpen,
+  onToggleAcp,
+}: {
+  onOpenCookies: () => void
+  acpOpen: boolean
+  onToggleAcp: () => void
+}): ReactNode {
   const { data, ui, consoleOpen, setConsoleOpen } = useApp()
   const activeEnvironment = data?.environments.find(environment => environment.id === ui.activeEnvironmentId)
   return (
@@ -31,6 +40,15 @@ function Footer({ onOpenCookies }: { onOpenCookies: () => void }): ReactNode {
           onClick={() => { setConsoleOpen(!consoleOpen) }}
         >
           <Terminal size={13} /> {t('response.console')}
+        </button>
+        <button
+          type="button"
+          className="pm-footer-btn"
+          data-active={acpOpen}
+          aria-pressed={acpOpen}
+          onClick={onToggleAcp}
+        >
+          <Sparkles size={13} /> {t('acp.footerLabel')}
         </button>
         <span className="pm-footer-divider" />
         <button type="button" className="pm-footer-btn" onClick={onOpenCookies}>
@@ -64,6 +82,7 @@ export function App(): ReactNode {
   const [importView, setImportView] = useState<ImportView | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [acpOpen, setAcpOpen] = useState(false)
 
   const themeSetting = data?.settings.theme ?? 'light'
   useEffect(() => {
@@ -135,6 +154,8 @@ export function App(): ReactNode {
     <div className="pm-app" data-sidebar-open={sidebarOpen}>
       <div className="pm-main">
         <SidebarRail
+          acpOpen={acpOpen}
+          onToggleAcp={() => { setAcpOpen(previous => !previous) }}
           onOpenSettings={() => { setSettingsOpen(true) }}
           onOpenCookies={() => { setCookiesOpen(true) }}
           onOpenSearch={() => { setSearchOpen(true) }}
@@ -161,8 +182,19 @@ export function App(): ReactNode {
           </div>
           {consoleOpen && <ConsoleDrawer />}
         </div>
+        {acpOpen && (
+          <AcpPanel
+            key={data.activeWorkspaceId}
+            workspaceId={data.activeWorkspaceId}
+            onClose={() => { setAcpOpen(false) }}
+          />
+        )}
       </div>
-      <Footer onOpenCookies={() => { setCookiesOpen(true) }} />
+      <Footer
+        acpOpen={acpOpen}
+        onToggleAcp={() => { setAcpOpen(previous => !previous) }}
+        onOpenCookies={() => { setCookiesOpen(true) }}
+      />
       <Toasts />
       {settingsOpen && <SettingsModal onClose={() => { setSettingsOpen(false) }} />}
       {cookiesOpen && <CookiesModal onClose={() => { setCookiesOpen(false) }} />}

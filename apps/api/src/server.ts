@@ -89,6 +89,11 @@ export async function listen(app: Application, port = app.config.port, host = ap
     throw new ConfigError('Server started without a TCP address')
   }
   const url = `http://${host}:${String(address.port)}`
+  let connectHost = host
+  if (host === '0.0.0.0') connectHost = '127.0.0.1'
+  else if (host === '::') connectHost = '[::1]'
+  else if (host.includes(':') && !host.startsWith('[')) connectHost = `[${host}]`
+  app.services.mcp.setBaseUrl(`http://${connectHost}:${String(address.port)}`)
   let closed = false
   return {
     server,
@@ -116,6 +121,10 @@ async function handleRequest(app: Application, router: Router, request: Incoming
     return
   }
   const pathname = url.pathname
+  if (pathname === '/mcp') {
+    await app.services.mcp.handleRequest(request, response)
+    return
+  }
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     const outcome = router.match(method, pathname)
     if (outcome.match === null) {

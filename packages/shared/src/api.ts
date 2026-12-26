@@ -204,6 +204,18 @@ export const codegenSchema = z.object({
 })
 export type CodegenInput = z.infer<typeof codegenSchema>
 
+/** ACP assistant request carrying a workspace id. */
+export const acpWorkspaceRequestSchema = z.object({
+  workspaceId: workspaceIdSchema,
+})
+
+/** Send one prompt to the ACP assistant bound to a workspace. */
+export const acpSendSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  text: z.string().trim().min(1).max(20000),
+})
+export type AcpSendInput = z.infer<typeof acpSendSchema>
+
 /** Parsed cURL import request. */
 export const curlImportSchema = z.object({
   text: z.string().trim().min(1).max(200000),

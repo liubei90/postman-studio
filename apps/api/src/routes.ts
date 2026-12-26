@@ -4,6 +4,8 @@
  */
 
 import {
+  acpSendSchema,
+  acpWorkspaceRequestSchema,
   codegenSchema,
   collectionCreateSchema,
   collectionIdSchema,
@@ -209,6 +211,21 @@ export function createApiRouter(app: Application): Router {
   })
   register('POST', '/api/runner/run', async ctx => app.services.runner.run(
     validateInput(runnerInputSchema, ctx.body, 'runner'),
+  ))
+
+  register('GET', '/api/acp/state', (ctx) => {
+    const requested = ctx.query.get('workspaceId')
+    if (requested === null) return app.services.acp.state(app.services.workspaces.activeId())
+    return app.services.acp.state(workspaceIdSchema.parse(requested))
+  })
+  register('POST', '/api/acp/send', ctx => app.services.acp.send(
+    validateInput(acpSendSchema, ctx.body, 'acpSend'),
+  ))
+  register('POST', '/api/acp/cancel', ctx => app.services.acp.cancel(
+    validateInput(acpWorkspaceRequestSchema, ctx.body, 'acp').workspaceId,
+  ))
+  register('POST', '/api/acp/reset', async ctx => app.services.acp.reset(
+    validateInput(acpWorkspaceRequestSchema, ctx.body, 'acp').workspaceId,
   ))
 
   return router
