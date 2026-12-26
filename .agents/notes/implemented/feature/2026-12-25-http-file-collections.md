@@ -32,3 +32,4 @@ Status: implemented
 - 内联响应使用请求的 `index:method:url` 作 key;编辑请求方法或 URL 后旧响应不再显示,重新发送即可。
 - 持久化 schema 新增变更记录 `docs/persistence-changes/2026-12-25-zz-http-file-collections.md`;旧数据库迁移后所有旧集合为 `folder`。
 - 解析与内联 widget 实现见 [HTTP 文件集合编辑器](../architecture/2026-12-25-postman-studio-client.md) 相关架构说明与源码文档。
+- 块级 Run/响应 widget 的光标、外层 padding 包装与 CodeMirror 6.44.5 依赖修正见 [HTTP 文件编辑器光标修复](2026-12-26-http-file-editor-cursor-fix.md)。

@@ -205,6 +205,8 @@ class RunRequestWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'pm-http-run-wrap'
     const row = document.createElement('div')
     row.className = 'pm-http-run-row'
     const runButton = button(
@@ -220,7 +222,8 @@ class RunRequestWidget extends WidgetType {
       ? `Request ${String(this.request.index + 1)}`
       : `Request ${String(this.request.index + 1)} · ${this.request.name}`
     row.append(runButton, label)
-    return row
+    wrap.append(row)
+    return wrap
   }
 
   ignoreEvent(): boolean {
@@ -351,7 +354,10 @@ class ResponseWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    return buildResponseCard(this.request, this.response, this.actions)
+    const wrap = document.createElement('div')
+    wrap.className = 'pm-http-response-wrap'
+    wrap.append(buildResponseCard(this.request, this.response, this.actions))
+    return wrap
   }
 
   ignoreEvent(): boolean {
@@ -379,15 +385,15 @@ function buildInlineDecorations(
   addSyntaxDecorations(doc, parsed, ranges)
 
   for (const request of parsed.requests) {
-    const runPosition = request.line > 0 ? doc.line(request.line).to : doc.line(1).from
+    const requestLine = clampedLine(doc, request.line)
     const runWidget = new RunRequestWidget(request, running[request.key] === true, actions)
-    ranges.push(Decoration.widget({ widget: runWidget, block: true, side: 1 }).range(runPosition))
+    ranges.push(Decoration.widget({ widget: runWidget, block: true, side: -1 }).range(requestLine.from))
 
     const response = responses[request.key]
     if (response !== undefined) {
       const responseWidget = new ResponseWidget(request, response, actions)
       const lastLine = doc.line(Math.min(request.endLine + 1, doc.lines))
-      ranges.push(Decoration.widget({ widget: responseWidget, block: true, side: -1 }).range(lastLine.to))
+      ranges.push(Decoration.widget({ widget: responseWidget, block: true, side: 1 }).range(lastLine.to))
     }
   }
 

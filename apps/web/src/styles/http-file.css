@@ -130,11 +130,15 @@
   border-radius: 3px;
 }
 
+.pm-http-run-wrap {
+  padding: 10px 12px 0 10px;
+}
+
 .pm-http-run-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 10px 12px 0 10px;
+  margin: 0;
   padding: 5px 8px;
   border: 1px solid var(--pm-border);
   border-radius: 6px;
@@ -185,8 +189,12 @@
   font-size: 11px;
 }
 
+.pm-http-response-wrap {
+  padding: 6px 12px 12px 10px;
+}
+
 .pm-http-response-card {
-  margin: 6px 12px 12px 10px;
+  margin: 0;
   border: 1px solid var(--pm-border);
   border-radius: 8px;
   background: var(--pm-bg-elevated);
