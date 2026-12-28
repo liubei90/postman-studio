@@ -1,0 +1,84 @@
+diff --git a/src/appmain.c b/src/appmain.c
+index 611c36d..33654c4 100644
+--- a/src/appmain.c
++++ b/src/appmain.c
+@@ -554,6 +554,7 @@ ns_print_usage(void)
+         "Window:\n"
+         "  --private                     open a private window\n"
+         "  --window-size=WxH             size of the first window\n"
++        "  --app                         app window: no browser toolbar, normal window decorations\n"
+         "  --render-driver=NAME          SDL renderer to use (e.g. direct3d11,\n"
+         "                                opengl, software)\n"
+         "  --proxy=URL                   send requests through this proxy\n"
+@@ -685,6 +686,8 @@ main(int argc, char **argv)
+             private_window = TRUE;
+         } else if (g_strcmp0(argv[i], "--kiosk") == 0) {
+             chromeless_window = TRUE;
++        } else if (g_strcmp0(argv[i], "--app") == 0) {
++            ns_config_mut()->app_mode = TRUE;
+         } else if (g_strcmp0(argv[i], "--ignore-certificate-errors") == 0) {
+             ns_net_set_ignore_cert_errors(TRUE);
+         } else if (g_str_has_prefix(argv[i], "--window-size=")) {
+diff --git a/src/config.h b/src/config.h
+index 1d2fcf5..c743e18 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -68,6 +68,7 @@ typedef struct ns_config {
+     gboolean tls_allow_insecure_override;
+     gboolean allow_administrator;
+     gboolean private_mode;
++    gboolean app_mode;   /* --app: normal decorated app window, no browser chrome */
+     int      cache_cap_mb;
+     int      js_eval_budget_ms;
+     int      js_memory_cap_mb;
+diff --git a/src/sdl/window.c b/src/sdl/window.c
+index 7724a95..2080995 100644
+--- a/src/sdl/window.c
++++ b/src/sdl/window.c
+@@ -237,6 +237,11 @@ static void
+ update_title(NsWindow *w)
+ {
+     const char *title = ns_page_view_title(w->view);
++    const ns_config *acfg = ns_config_get();
++    if (acfg && acfg->app_mode) {
++        SDL_SetWindowTitle(w->win, title && *title ? title : brand_versioned());
++        return;
++    }
+     const char *brand = brand_versioned();
+     char *t = title && *title ? g_strdup_printf("%s — %s%s", title, brand,
+                                                 w->private_mode ? " (Private)" : "")
+@@ -1279,6 +1284,13 @@ feed_nk(NsWindow *w, const SDL_Event *ev)
+ static gboolean
+ shortcut(NsWindow *w, const SDL_KeyboardEvent *k)
+ {
++    if (ns_config_get()->app_mode) {
++        if (k->type == SDL_EVENT_KEY_DOWN && k->key == SDLK_F11) {
++            run_action(w, ACT_FULLSCREEN);
++            return TRUE;
++        }
++        return FALSE;
++    }
+     SDL_Keymod m = k->mod;
+     gboolean ctrl = (m & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+     gboolean shift = (m & SDL_KMOD_SHIFT) != 0;
+@@ -1611,8 +1623,10 @@ window_new(const char *url, gboolean private_mode, gboolean chromeless_mode)
+         if (mh >= 240 && wh > mh) wh = mh;
+         fitted = ww == mw || wh == mh;
+     }
++    const ns_config *appcfg = ns_config_get();
++    gboolean app_mode = appcfg && appcfg->app_mode;
+     SDL_WindowFlags wflags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+-    if (chromeless_mode) wflags |= SDL_WINDOW_BORDERLESS;
++    if (chromeless_mode && !app_mode) wflags |= SDL_WINDOW_BORDERLESS;
+     /* SDL's OpenGL renderer, its first choice where there is no Direct3D
+      * or Metal, draws only in a window made for OpenGL. Given another, it
+      * replaces it, and on X11 the first window shows for a moment before
+@@ -1656,7 +1670,7 @@ window_new(const char *url, gboolean private_mode, gboolean chromeless_mode)
+     w->id = SDL_GetWindowID(win);
+     w->ren = ren;
+     w->private_mode = private_mode;
+-    w->chromeless_mode = chromeless_mode;
++    w->chromeless_mode = chromeless_mode || app_mode;
+     w->nk = ns_nk_new();
+     w->view = ns_page_view_new(ren);
+     ns_page_view_set_private(w->view, private_mode);

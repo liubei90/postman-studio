@@ -1,0 +1,174 @@
+name: desktop-weststar-windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Disable CRLF conversion for the Weststar patch
+        run: git config --global core.autocrlf false
+
+      - name: Checkout Postman Studio
+        uses: actions/checkout@v4
+
+      - name: Checkout Weststar source
+        uses: actions/checkout@v4
+        with:
+          repository: nordstjernen-web/weststar-sdl-browser
+          ref: 972a3d150d75d967996ccee130bdd520f4a70d6d
+          path: weststar-src
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.9'
+          cache: pnpm
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          cache: true
+          install: >-
+            git
+            diffutils
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-llvm-tools
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-fribidi
+            mingw-w64-ucrt-x86_64-curl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-ca-certificates
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-brotli
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-libavif
+            mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-glslang
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-opusfile
+            mingw-w64-ucrt-x86_64-libvorbis
+            mingw-w64-ucrt-x86_64-nsis
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build API and web
+        run: pnpm run build
+
+      - name: Stage app runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:GITHUB_WORKSPACE 'desktop-stage'
+          Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage, "$stage\app", "$stage\node", "$stage\weststar" | Out-Null
+          pnpm --filter @postman-studio/api deploy --prod --legacy "$stage\app\api"
+          Remove-Item -Recurse -Force "$stage\app\api\src", "$stage\app\api\tests" -ErrorAction SilentlyContinue
+          Remove-Item -Force "$stage\app\api\README.md", "$stage\app\api\tsconfig.json", "$stage\app\api\tsconfig.build.json" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force "apps\web\dist" "$stage\app\web"
+          Copy-Item -Force "desktop\weststar\main.mjs" "$stage\app\main.mjs"
+          Copy-Item -Force (node -p "process.execPath") "$stage\node\node.exe"
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build Weststar app shell
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd weststar-src
+          git apply ../desktop/weststar/patches/weststar-app-mode.patch
+          export CC="ccache clang"
+          export CC_LD=lld
+          export CXX="ccache clang++"
+          export CXX_LD=lld
+          meson setup builddir --werror --native-file scripts/windows-ucrt64.ini -Db_lto=false -Dpdfjs=disabled
+          meson compile -C builddir
+          cd ..
+          mkdir -p desktop-stage/weststar
+          cp weststar-src/builddir/src/sdl/weststar.exe desktop-stage/weststar/
+          ldd desktop-stage/weststar/weststar.exe | awk 'tolower($3) ~ /ucrt64/ {print $3}' | sort -u |
+            while read -r dll; do cp "$dll" desktop-stage/weststar/; done
+          cp weststar-src/LICENSE desktop-stage/weststar/LICENSE-WESTSTAR.txt
+
+      - name: Compile Windows launcher
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          clang -O2 -mwindows -municode -o desktop-stage/postman-studio.exe desktop/weststar/windows/launcher.c -luser32
+
+      - name: Build portable exe and installer
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APP_ROOT_WIN="$(cygpath -w "$PWD/desktop-stage")"
+          PORTABLE_WIN="$(cygpath -w "$PWD/dist/PostmanStudio-Portable.exe")"
+          SETUP_WIN="$(cygpath -w "$PWD/dist/PostmanStudio-Setup.exe")"
+          makensis -V2 -DAPP_ROOT="$APP_ROOT_WIN" -DOUT_FILE="$PORTABLE_WIN" -DAPP_VERSION="$APP_VERSION" desktop/weststar/windows/portable.nsi
+          makensis -V2 -DAPP_ROOT="$APP_ROOT_WIN" -DOUT_FILE="$SETUP_WIN" -DAPP_VERSION="$APP_VERSION" desktop/weststar/windows/installer.nsi
+          ls -lh dist
+
+      - name: Smoke test staged app and portable exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $smoke = Join-Path $env:RUNNER_TEMP 'postman-desktop-smoke.txt'
+          $data = Join-Path $env:RUNNER_TEMP 'postman-desktop-data'
+          $env:POSTMAN_STUDIO_DESKTOP_SMOKE = '1'
+          $env:POSTMAN_STUDIO_DESKTOP_SMOKE_OUT = $smoke
+          $env:POSTMAN_STUDIO_DATA_DIR = $data
+          $env:POSTMAN_STUDIO_ACP = '0'
+          Remove-Item $smoke -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath "$env:GITHUB_WORKSPACE\desktop-stage\postman-studio.exe" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "staged launcher exited with code $($p.ExitCode)" }
+          if (-not (Test-Path $smoke)) { throw "staged smoke output missing" }
+          if (-not (Select-String -Quiet -Path $smoke -Pattern 'Welcome to Postman Studio')) {
+            Get-Content $smoke | Select-Object -First 40
+            throw "staged app did not render Postman Studio"
+          }
+          Write-Host 'staged app smoke passed'
+          Remove-Item $smoke -ErrorAction SilentlyContinue
+          $p2 = Start-Process -FilePath "$env:GITHUB_WORKSPACE\dist\PostmanStudio-Portable.exe" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "portable exe exited with code $($p2.ExitCode)" }
+          if (-not (Test-Path $smoke)) { throw "portable smoke output missing" }
+          if (-not (Select-String -Quiet -Path $smoke -Pattern 'Welcome to Postman Studio')) {
+            Get-Content $smoke | Select-Object -First 40
+            throw "portable exe did not render Postman Studio"
+          }
+          Write-Host 'portable exe smoke passed'
+
+      - name: Upload Windows desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: postman-studio-windows-weststar
+          path: |
+            dist/PostmanStudio-Portable.exe
+            dist/PostmanStudio-Setup.exe
+          if-no-files-found: error
