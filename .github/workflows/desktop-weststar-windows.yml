@@ -88,10 +88,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path $env:GITHUB_WORKSPACE 'desktop-stage'
           Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $stage, "$stage\app", "$stage\node", "$stage\weststar" | Out-Null
-          pnpm --filter @postman-studio/api deploy --prod --legacy "$stage\app\api"
-          Remove-Item -Recurse -Force "$stage\app\api\src", "$stage\app\api\tests" -ErrorAction SilentlyContinue
-          Remove-Item -Force "$stage\app\api\README.md", "$stage\app\api\tsconfig.json", "$stage\app\api\tsconfig.build.json" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage, "$stage\app\api", "$stage\app\shared", "$stage\node", "$stage\weststar" | Out-Null
+          Copy-Item -Recurse -Force "apps\api\lib" "$stage\app\api\lib"
+          Copy-Item -Recurse -Force "apps\api\migrations" "$stage\app\api\migrations"
+          Copy-Item -Force "packages\shared\package.json" "$stage\app\shared\package.json"
+          Copy-Item -Recurse -Force "packages\shared\lib" "$stage\app\shared\lib"
+          $pkg = Get-Content "apps\api\package.json" -Raw | ConvertFrom-Json -AsHashtable
+          $pkg.dependencies['@postman-studio/shared'] = 'file:../shared'
+          @{
+            name = 'postman-studio-runtime'
+            private = $true
+            type = 'module'
+            dependencies = $pkg.dependencies
+          } | ConvertTo-Json -Depth 10 | Set-Content "$stage\app\api\package.json"
+          Push-Location "$stage\app\api"
+          pnpm install --prod --ignore-workspace --config.node-linker=hoisted
+          Pop-Location
+          Remove-Item -Recurse -Force "$stage\app\api\node_modules\.bin" -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force "$stage\app\api\pnpm-lock.yaml", "$stage\app\api\package-lock.json" -ErrorAction SilentlyContinue
           Copy-Item -Recurse -Force "apps\web\dist" "$stage\app\web"
           Copy-Item -Force "desktop\weststar\main.mjs" "$stage\app\main.mjs"
           Copy-Item -Force (node -p "process.execPath") "$stage\node\node.exe"
