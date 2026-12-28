@@ -4,10 +4,13 @@ import { EditorState, StateEffect, StateField, type Range, type Text } from '@co
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import { FileCode2, Save } from 'lucide-react'
 import {
+  httpFileResponseKey,
   httpFileRequestToDefinition,
   parseHttpFile,
+  resolveHttpFileVariables,
   type HttpFileDocument,
   type HttpFileRequest,
+  type HttpFileResponseCapture,
   type HttpFileTabState,
   type HttpResponseData,
   type SendRequestResult,
@@ -83,6 +86,12 @@ const tokenClasses = {
   string: 'pm-http-tok-string',
   number: 'pm-http-tok-number',
   varref: 'pm-http-tok-varref',
+  response: 'pm-http-tok-response',
+}
+
+interface EditorDiagnostic {
+  line: number
+  message: string
 }
 
 /** Clamp a zero-based parser line index onto a CodeMirror document. */
@@ -98,7 +107,25 @@ function addMark(ranges: Range<Decoration>[], doc: Text, from: number, to: numbe
 }
 
 /** Add mark decorations for syntax highlighting within the current document. */
-function addSyntaxDecorations(doc: Text, parsed: HttpFileDocument, ranges: Range<Decoration>[]): void {
+function addSyntaxDecorations(
+  doc: Text,
+  parsed: HttpFileDocument,
+  diagnostics: readonly EditorDiagnostic[],
+  ranges: Range<Decoration>[],
+): void {
+  const errorMessages = new Map<number, string[]>()
+  for (const diagnostic of diagnostics) {
+    const existing = errorMessages.get(diagnostic.line)
+    if (existing === undefined) errorMessages.set(diagnostic.line, [diagnostic.message])
+    else existing.push(diagnostic.message)
+  }
+  for (const [lineIndex, messages] of errorMessages) {
+    const line = clampedLine(doc, lineIndex)
+    ranges.push(Decoration.line({
+      class: 'pm-http-tok-error-line',
+      attributes: { title: messages.join('\n') },
+    }).range(line.from))
+  }
   const commentLines = new Set<number>([...parsed.comments, ...parsed.separators])
 
   for (const variable of parsed.variables) {
@@ -112,7 +139,8 @@ function addSyntaxDecorations(doc: Text, parsed: HttpFileDocument, ranges: Range
     const valueStart = operatorStart + operatorLength
     addMark(ranges, doc, line.from + nameStart, line.from + operatorStart, tokenClasses.variable)
     addMark(ranges, doc, line.from + operatorStart, line.from + valueStart, tokenClasses.operator)
-    addMark(ranges, doc, line.from + valueStart, line.from + line.text.length, tokenClasses.string)
+    const valueClass = variable.isResponse ? tokenClasses.response : tokenClasses.string
+    addMark(ranges, doc, line.from + valueStart, line.from + line.text.length, valueClass)
   }
 
   for (const lineIndex of commentLines) {
@@ -377,12 +405,13 @@ function previewLabelFor(request: HttpFileRequest, response: HttpResponseData): 
 function buildInlineDecorations(
   doc: Text,
   parsed: HttpFileDocument,
+  diagnostics: readonly EditorDiagnostic[],
   running: Record<string, boolean>,
   responses: Record<string, HttpResponseData>,
   actions: WidgetActions,
 ): DecorationSet {
   const ranges: Range<Decoration>[] = []
-  addSyntaxDecorations(doc, parsed, ranges)
+  addSyntaxDecorations(doc, parsed, diagnostics, ranges)
 
   for (const request of parsed.requests) {
     const requestLine = clampedLine(doc, request.line)
@@ -424,6 +453,29 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
   const uiRef = useRef(ui)
   uiRef.current = ui
   const responses = httpFileResponses[tab.id] ?? {}
+  const runtimeErrors = useMemo(() => {
+    const captures: Record<string, HttpFileResponseCapture> = {}
+    for (const request of parsed.requests) {
+      const response = responses[request.key]
+      if (response === undefined) continue
+      captures[httpFileResponseKey(request)] = {
+        body: response.body,
+        bodyEncoding: response.bodyEncoding,
+        error: response.error,
+      }
+    }
+    return resolveHttpFileVariables(parsed, captures).errors.filter(error => (
+      error.kind !== 'missing-response'
+      && error.kind !== 'stale-response'
+      && error.kind !== 'duplicate-response'
+      && error.kind !== 'invalid-reference'
+    ))
+  }, [parsed, responses])
+  const diagnostics = useMemo<EditorDiagnostic[]>(() => {
+    const combined: EditorDiagnostic[] = parsed.errors.map(error => ({ line: error.line, message: error.message }))
+    for (const error of runtimeErrors) combined.push({ line: error.line, message: error.message })
+    return combined
+  }, [parsed, runtimeErrors])
   const [running, setRunning] = useState<Record<string, boolean>>({})
   const runningRef = useRef<Set<string>>(new Set())
   const [preview, setPreview] = useState<{ request: HttpFileRequest; response: HttpResponseData } | null>(null)
@@ -515,9 +567,9 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
   useEffect(() => {
     const view = viewRef.current
     if (view === null) return
-    const decorations = buildInlineDecorations(view.state.doc, parsed, running, responses, actionsRef.current)
+    const decorations = buildInlineDecorations(view.state.doc, parsed, diagnostics, running, responses, actionsRef.current)
     view.dispatch({ effects: setInlineDecorations.of(decorations) })
-  }, [parsed, running, responses])
+  }, [parsed, diagnostics, running, responses])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -559,9 +611,9 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
           {t('httpFile.requests', { count: parsed.requests.length })}
         </span>
       </div>
-      {parsed.errors.length > 0 && (
+      {diagnostics.length > 0 && (
         <div className="pm-httpfile-errors">
-          {parsed.errors.map(error => (
+          {diagnostics.map(error => (
             <div key={`${String(error.line)}-${error.message}`}>
               {t('httpFile.line', { line: error.line + 1 })}: {error.message}
             </div>

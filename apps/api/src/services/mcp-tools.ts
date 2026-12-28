@@ -714,7 +714,7 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     })
   })
 
-  add('get_http_file', 'Read and parse an HTTP file collection: variables, requests with line ranges, headers, bodies and parser diagnostics.', z.object({ collectionId: collectionIdSchema }), (args) => {
+  add('get_http_file', 'Read and parse an HTTP file collection: static and response variables, requests with line ranges, headers, bodies and parser diagnostics.', z.object({ collectionId: collectionIdSchema }), (args) => {
     const collection = getCollection(ctx, args.collectionId)
     if (collection.kind !== 'http') throw new BadRequestError('Collection is not an HTTP file collection')
     return {
@@ -741,7 +741,7 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     }
   })
 
-  add('send_http_file_request', 'Execute one request (0-based requestIndex) parsed from an HTTP file collection using the host HTTP runtime. Optionally pass unsaved content to parse instead of stored content.', z.object({
+  add('send_http_file_request', 'Execute one request (0-based requestIndex) parsed from an HTTP file collection using the host HTTP runtime. Responses are captured by request name (# @name) or 1-based resN alias so later requests can resolve @var = #res1.data.token; run upstream requests first. Optionally pass unsaved content to parse instead of stored content.', z.object({
     collectionId: collectionIdSchema,
     requestIndex: z.number().int().min(0),
     environmentId: environmentIdSchema.nullable().optional(),

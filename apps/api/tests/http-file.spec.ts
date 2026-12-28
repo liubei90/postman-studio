@@ -143,6 +143,115 @@ describe('HTTP file collections', () => {
     expect((JSON.parse(second.response.body) as EchoPayload).query.second).toBe('1')
   })
 
+  it('captures named responses and resolves response variables across chained requests', async () => {
+    const ws = (await apiOk<AppSnapshot>(harness, 'GET', '/api/state')).activeWorkspaceId
+    const content = [
+      "@baseUrl = '" + echo.url + "'",
+      '',
+      '# @name login',
+      'GET {{baseUrl}}/echo?step=first',
+      'X-Seed: seed-value',
+      '',
+      '@step = #res1.query.step',
+      '@seed = #login.headers["x-seed"]',
+      '@total = #res1.bodyLength',
+      '',
+      'GET {{baseUrl}}/echo?step={{step}}&total={{total}}',
+      'Authorization: Bearer {{seed}}',
+    ].join('\n')
+    const created = await apiOk<Collection>(harness, 'POST', '/api/collections', {
+      workspaceId: ws,
+      name: 'Chained API',
+      kind: 'http',
+      content,
+    })
+    const first = await apiOk<SendRequestResult>(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 0,
+      environmentId: null,
+    })
+    const firstPayload = JSON.parse(first.response.body) as EchoPayload
+    expect(firstPayload.query.step).toBe('first')
+
+    const second = await apiOk<SendRequestResult>(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 1,
+      environmentId: null,
+    })
+    const secondPayload = JSON.parse(second.response.body) as EchoPayload
+    expect(secondPayload.query.step).toBe('first')
+    expect(secondPayload.query.total).toBe(String(firstPayload.bodyLength))
+    expect(secondPayload.headers.authorization).toBe('Bearer seed-value')
+
+    const changed = content.replace('X-Seed: seed-value', 'X-Seed: changed-seed')
+    const stale = await apiRaw(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 1,
+      environmentId: null,
+      content: changed,
+    })
+    expect(stale.status).toBe(400)
+    expect(stale.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    if (!stale.envelope.ok) expect(stale.envelope.error.message).toContain('stale')
+
+    await apiOk<SendRequestResult>(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 0,
+      environmentId: null,
+      content: changed,
+    })
+    const refreshed = await apiOk<SendRequestResult>(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 1,
+      environmentId: null,
+      content: changed,
+    })
+    expect((JSON.parse(refreshed.response.body) as EchoPayload).headers.authorization).toBe('Bearer changed-seed')
+  })
+
+  it('reports missing response paths clearly without sending the dependent request', async () => {
+    const ws = (await apiOk<AppSnapshot>(harness, 'GET', '/api/state')).activeWorkspaceId
+    const content = [
+      "@baseUrl = '" + echo.url + "'",
+      '',
+      'GET {{baseUrl}}/echo?step=first',
+      '',
+      '@token = #res1.data.missing',
+      '',
+      'GET {{baseUrl}}/echo?token={{token}}',
+    ].join('\n')
+    const created = await apiOk<Collection>(harness, 'POST', '/api/collections', {
+      workspaceId: ws,
+      name: 'Broken Chain',
+      kind: 'http',
+      content,
+    })
+    const first = await apiOk<SendRequestResult>(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 0,
+      environmentId: null,
+    })
+    expect(first.response.status).toBe(200)
+    const dependent = await apiRaw(harness, 'POST', '/api/http-file/send', {
+      workspaceId: ws,
+      collectionId: created.id,
+      requestIndex: 1,
+      environmentId: null,
+    })
+    expect(dependent.status).toBe(400)
+    expect(dependent.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    if (!dependent.envelope.ok) {
+      expect(dependent.envelope.error.message).toContain('@token')
+      expect(dependent.envelope.error.message).toContain('Property "data" was not found')
+    }
+  })
+
   it('uses unsaved content overrides without mutating stored content and rejects invalid requests', async () => {
     const ws = (await apiOk<AppSnapshot>(harness, 'GET', '/api/state')).activeWorkspaceId
     const stored = fileContent(echo.url)

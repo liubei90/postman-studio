@@ -130,6 +130,15 @@
   border-radius: 3px;
 }
 
+.pm-http-tok-response {
+  color: var(--pm-purple);
+  font-weight: 500;
+}
+
+.pm-http-tok-error-line {
+  background: color-mix(in srgb, var(--pm-red) 9%, transparent);
+}
+
 .pm-http-run-wrap {
   padding: 10px 12px 0 10px;
 }

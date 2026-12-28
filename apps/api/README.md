@@ -50,5 +50,6 @@
 
 - 请求校验失败返回 `400 BAD_REQUEST`;缺失实体返回 `404 NOT_FOUND`;错误方法返回 `405 METHOD_NOT_ALLOWED`。
 - 发送请求时的 DNS、TLS、超时、无效 URL、未解析脚本错误等作为 `HttpResponseData.error` 返回在正常信封内,并写入历史。
+- HTTP 文件响应变量(`@token = #res1.data.token`)在 Host 解析:每次发送后按 `# @name` 或 1-based `resN` 缓存最新响应体并记录请求指纹;后续请求发送前解析静态与响应变量,缺失/过期/JSON 或路径错误返回 `400 BAD_REQUEST` 且不发送该请求。缓存仅在 Host 内存,重启或更换 collection 内容需重新运行上游请求。
 - 所有响应为 `ApiEnvelope<T>`;内部错误只记录到 Host 日志,不向客户端暴露堆栈或 SQL。
 - `/mcp` 缺少或提供错误 token 时返回 `401` JSON-RPC 错误,未知工作区返回 `404`;MCP 工具内部业务失败以 `isError` 文本返回而不修改 Host 路由语义。

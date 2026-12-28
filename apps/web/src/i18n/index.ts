@@ -499,7 +499,7 @@ const en = {
   'httpFile.rawResponse': 'Raw response',
   'httpFile.body': 'Body',
   'httpFile.requestFailed': 'Request failed',
-  'httpFile.editorHint': 'Edit this file like a VS Code document. Click Run above a request to send it; responses appear below the request and long responses are collapsed with a Preview action.',
+  'httpFile.editorHint': 'Edit this file like a VS Code document. Run sends inline; long responses collapse with Preview. Reuse response data with # @name res1 and @token = #res1.data.token.',
   'httpFile.copyBody': 'Copy body',
   'request.methodLabel': 'HTTP method',
   'globalSearch.title': 'Search',

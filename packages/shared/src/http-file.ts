@@ -5,6 +5,11 @@
 
 import { createEmptyRequest } from './factory.js'
 import type { RequestDefinition } from './model.js'
+import {
+  findHttpFileResponseTarget,
+  parseHttpFileVariableValue,
+  type HttpFileResponseReference,
+} from './http-file-response-variables.js'
 
 /** Default text inserted when creating a new HTTP file collection. */
 export const HTTP_FILE_TEMPLATE = `@baseUrl = 'http://localhost:8080'
@@ -29,6 +34,8 @@ export interface HttpFileVariable {
   name: string
   value: string
   line: number
+  isResponse: boolean
+  responseRef: HttpFileResponseReference | null
 }
 
 /** A request block located in an HTTP file. */
@@ -38,6 +45,7 @@ export interface HttpFileRequest {
   name: string
   method: string
   url: string
+  responseName: string | null
   headers: HttpFileHeader[]
   body: string
   bodyLanguage: 'json' | 'text' | 'none'
@@ -68,6 +76,8 @@ const METHOD_PATTERN = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNEC
 const VARIABLE_PATTERN = /^\s*@([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*?)\s*$/u
 const HEADER_PATTERN = /^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*?)\s*$/u
 const NAME_PATTERN = /^\s*#\s*@name\s+(.+?)\s*$/u
+const RESPONSE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/u
+const ORDINAL_RESPONSE_PATTERN = /^res([1-9][0-9]*)$/u
 
 interface BuildingRequest {
   line: number
@@ -81,19 +91,6 @@ interface BuildingRequest {
   bodyStartLine: number | null
   lastContentLine: number
   lastBodyLine: string
-}
-
-/** Strip surrounding single or double quotes from a variable value. */
-function stripQuotes(value: string): string {
-  const trimmed = value.trim()
-  if (trimmed.length >= 2) {
-    const first = trimmed.charAt(0)
-    const last = trimmed.charAt(trimmed.length - 1)
-    if ((first === "'" && last === "'") || (first === '"' && last === '"')) {
-      return trimmed.slice(1, -1)
-    }
-  }
-  return trimmed
 }
 
 /** Remove a trailing HTTP version marker from a URL line. */
@@ -124,12 +121,14 @@ function finishCurrent(building: BuildingRequest | null, lines: readonly string[
   const bodyLanguage = detectBodyLanguage(body)
   const raw = lines.slice(building.line, building.lastContentLine + 1).join('\n')
   const index = requests.length
+  const responseName = building.name !== null && RESPONSE_NAME_PATTERN.test(building.name) ? building.name : null
   requests.push({
     index,
     key: `${String(index)}:${building.method}:${building.url}`,
     name: building.name === null ? building.url : building.name,
     method: building.method,
     url: building.url,
+    responseName,
     headers: building.headers,
     body,
     bodyLanguage,
@@ -182,13 +181,17 @@ export function parseHttpFile(source: string): HttpFileDocument {
   const rawLines = source.split('\n')
   const lines = rawLines.map(line => (line.endsWith('\r') ? line.slice(0, -1) : line))
   const variables: HttpFileVariable[] = []
-  const parameters: Record<string, string> = {}
+  let parameters: Record<string, string> = {}
   const requests: HttpFileRequest[] = []
   const comments: number[] = []
   const separators: number[] = []
   const errors: HttpFileError[] = []
   let pendingName: string | null = null
   let current: BuildingRequest | null = null
+  const recordVariable = (name: string, rawValue: string, line: number): void => {
+    const parsed = parseHttpFileVariableValue(rawValue, line, errors)
+    variables.push({ name, ...parsed, line })
+  }
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? ''
@@ -205,7 +208,14 @@ export function parseHttpFile(source: string): HttpFileDocument {
     const nameMatch = NAME_PATTERN.exec(line)
     if (nameMatch !== null) {
       current = finishCurrent(current, lines, requests)
-      pendingName = (nameMatch[1] ?? '').trim()
+      const name = (nameMatch[1] ?? '').trim()
+      if (name !== '' && !RESPONSE_NAME_PATTERN.test(name)) {
+        errors.push({
+          line: index,
+          message: `Response name "${name}" must start with a letter or underscore and contain only letters, digits, "_" or "-". Use "### Title" for a display-only name.`,
+        })
+      }
+      pendingName = name
       comments.push(index)
       continue
     }
@@ -228,10 +238,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
       if (trimmed === '') continue
       const variableMatch = VARIABLE_PATTERN.exec(line)
       if (variableMatch !== null) {
-        const name = variableMatch[1] ?? ''
-        const value = stripQuotes(variableMatch[2] ?? '')
-        variables.push({ name, value, line: index })
-        parameters[name] = value
+        recordVariable(variableMatch[1] ?? '', variableMatch[2] ?? '', index)
         continue
       }
       const requestMatch = METHOD_PATTERN.exec(line)
@@ -267,10 +274,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
       const variableMatch = VARIABLE_PATTERN.exec(line)
       if (variableMatch !== null) {
         current = finishCurrent(current, lines, requests)
-        const name = variableMatch[1] ?? ''
-        const value = stripQuotes(variableMatch[2] ?? '')
-        variables.push({ name, value, line: index })
-        parameters[name] = value
+        recordVariable(variableMatch[1] ?? '', variableMatch[2] ?? '', index)
         continue
       }
       current.inBody = true
@@ -297,10 +301,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
       const variableMatch = VARIABLE_PATTERN.exec(line)
       if (variableMatch !== null) {
         current = finishCurrent(current, lines, requests)
-        const name = variableMatch[1] ?? ''
-        const value = stripQuotes(variableMatch[2] ?? '')
-        variables.push({ name, value, line: index })
-        parameters[name] = value
+        recordVariable(variableMatch[1] ?? '', variableMatch[2] ?? '', index)
         continue
       }
     }
@@ -308,6 +309,40 @@ export function parseHttpFile(source: string): HttpFileDocument {
   }
 
   finishCurrent(current, lines, requests)
+  for (const request of requests) {
+    if (request.responseName === null) continue
+    const ordinal = ORDINAL_RESPONSE_PATTERN.exec(request.responseName)
+    if (ordinal !== null && Number(ordinal[1]) !== request.index + 1) {
+      errors.push({
+        line: request.line,
+        message: `Response name "${request.responseName}" conflicts with automatic alias res${String(request.index + 1)}.`,
+      })
+      request.responseName = null
+    }
+  }
+  const nameCounts = new Map<string, number>()
+  for (const request of requests) {
+    if (request.responseName === null) continue
+    nameCounts.set(request.responseName, (nameCounts.get(request.responseName) ?? 0) + 1)
+  }
+  for (const request of requests) {
+    if (request.responseName === null) continue
+    if ((nameCounts.get(request.responseName) ?? 0) > 1) {
+      errors.push({ line: request.line, message: `Duplicate response name "${request.responseName}"; response names must be unique.` })
+    }
+  }
+  for (const variable of variables) {
+    if (!variable.isResponse || variable.responseRef === null) continue
+    const target = findHttpFileResponseTarget(requests, variable.responseRef.name)
+    if (target.kind === 'missing') errors.push({ line: variable.line, message: target.message })
+  }
+  parameters = {}
+  const effectiveVariables = new Map<string, HttpFileVariable>()
+  for (const variable of variables) effectiveVariables.set(variable.name, variable)
+  for (const variable of effectiveVariables.values()) {
+    if (!variable.isResponse) parameters[variable.name] = variable.value
+  }
+  errors.sort((left, right) => left.line - right.line)
   return { variables, parameters, requests, comments, separators, errors }
 }
 
