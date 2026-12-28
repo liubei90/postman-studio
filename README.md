@@ -13,8 +13,7 @@ Postman Studio 是一个本地优先的 Postman 风格 API 客户端:前端只�
 - **ACP 助手**:经 DSH ACP、`/mcp` 或 stdio 操作当前工作区,可选模型与推理;见 [配置](apps/api/README.md)。
 - **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 访问令牌)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
 - **变量与脚本**:全局、集合、环境、Local/iterationData 优先级解析与 `{{$guid}}` 等动态变量;请求与集合级 Pre-request / Tests 脚本,提供 `pm.environment`、`pm.globals`、`pm.collectionVariables`、`pm.variables`、`pm.iterationData`、`pm.request`、`pm.response`、`pm.test`、`pm.expect`(Chai)、`pm.sendRequest`、`pm.execution.setNextRequest` 与 console 捕获。
-- **Response**:状态/耗时/大小、Pretty/Raw/Preview、JSON 语法着色、Headers、Cookies、Test Results、原始 HTTP 请求与响应(请求行/请求头/请求体、状态行/响应头/响应体)、重定向步骤、截断提示,保存响应体或完整响应。
-- **原始 HTTP 报文**:发送前可从 Send 菜单/工具栏预览解析后的请求报文;发送后 Response 的 Raw Request/Raw Response 标签展示实际请求与响应(行/头/体),可复制;二进制按 base64 展示,截断给出标记。
+- **Response 与原始报文**:状态/耗时/大小、Pretty/Raw/Preview、JSON 着色、Headers、Cookies、Test Results、重定向与截断提示;发送前可预览请求报文,发送后 Raw Request/Raw Response 展示实际行/头/体并可复制,二进制按 base64 展示。
 - **环境与历史**:环境/Globals 变量表(Initial/Current、Secret、启用开关)、激活环境切换;请求历史搜索、重放与删除。
 - **其他工具**:Collection Runner(迭代、延迟、数据文件、停止策略、下一请求与汇总)、Cookie 管理器、代码生成(14 种语言)、全局搜索、主题、设置与清理。
 
@@ -31,6 +30,13 @@ pnpm start        # 打开 http://127.0.0.1:4810
 开发时并行运行两个进程:API `pnpm run dev`(4810)与 Vite 前端 `pnpm run dev:web`(5173,代理 `/api`)。
 
 数据库默认位于 `~/.local/share/postman-studio/postman-studio.db`,首次启动自动建库并执行迁移。
+
+
+## MCP
+
+- HTTP: Host 提供 Streamable HTTP `/mcp`(进程随机 token + `workspaceId`,ACP 自动挂载)。
+- stdio: `pnpm run build` 后运行 `node apps/api/lib/mcp-stdio.js [--workspace <id>]`;无需 Host/token,直接打开同一 SQLite,默认绑定 active workspace(可用 `--workspace` 或 `POSTMAN_STUDIO_MCP_WORKSPACE_ID`),与 Host 共享 WAL。
+- DSH web profile (`~/.dsh/profiles/web/cordis.patch.yml`) 添加 `@deepseek-ai/dsh-mcp-client`:`serverName: postman_studio`、`transport: stdio`、`command: node`、`args: ["<repo>/apps/api/lib/mcp-stdio.js"]`;工具前缀 `mcp__postman_studio__`。详见 [API README](apps/api/README.md)。
 
 ## 配置
 
