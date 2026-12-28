@@ -2,12 +2,18 @@ name: desktop-weststar-windows
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. desktop-v0.1.0); leave empty to build artifacts only'
+        required: false
+        type: string
+        default: ''
   push:
     tags:
       - 'desktop-v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -183,6 +189,18 @@ jobs:
           }
           Write-Host 'portable exe smoke passed'
 
+      - name: Generate SHA256 checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @('dist\PostmanStudio-Portable.exe', 'dist\PostmanStudio-Setup.exe')
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+            "$hash  $([System.IO.Path]::GetFileName($file))"
+          }
+          $lines | Set-Content -Path 'dist\SHA256SUMS.txt' -Encoding ascii
+          Get-Content 'dist\SHA256SUMS.txt'
+
       - name: Upload Windows desktop artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -190,4 +208,54 @@ jobs:
           path: |
             dist/PostmanStudio-Portable.exe
             dist/PostmanStudio-Setup.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Publish GitHub Release assets
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = '${{ inputs.release_tag }}'
+          }
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            Write-Host 'No release tag supplied; skipping GitHub Release publication.'
+            exit 0
+          }
+          if ($tag -notmatch '^[A-Za-z0-9._/-]+$') { throw "Invalid release tag: $tag" }
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $notesPath = Join-Path $env:RUNNER_TEMP 'postman-studio-release-notes.md'
+          $notes = @'
+          ## Postman Studio Weststar Desktop for Windows
+
+          Single-file Windows desktop application built from the repository commit below.
+
+          ### Assets
+          - PostmanStudio-Portable.exe: portable single-file app; first launch extracts the runtime to %LOCALAPPDATA%\PostmanStudio
+          - PostmanStudio-Setup.exe: per-user NSIS installer; no administrator rights required
+          - SHA256SUMS.txt: SHA-256 checksums
+
+          User data stays in the regular Postman Studio data directory (%USERPROFILE%\.local\share\postman-studio). ACP requires an installed DeepSeek Harness CLI; HTTP requests, environments, scripts, HTTP-file collections and MCP stdio are included.
+          '@
+          $notes = $notes + "`nBuilt from commit: $($env:GITHUB_SHA)`n"
+          Set-Content -Path $notesPath -Value $notes -Encoding utf8
+          $assets = @('dist\PostmanStudio-Portable.exe', 'dist\PostmanStudio-Setup.exe', 'dist\SHA256SUMS.txt')
+          $repo = $env:GITHUB_REPOSITORY
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
+            gh release edit $tag --repo $repo --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw 'Release notes update failed' }
+          } else {
+            $createArgs = @('release', 'create', $tag) + $assets + @('--repo', $repo, '--title', "Postman Studio $version (Windows Weststar)", '--notes-file', $notesPath)
+            if ($env:GITHUB_REF_TYPE -ne 'tag') { $createArgs += @('--target', $env:GITHUB_SHA) }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
+          }
+          gh release view $tag --repo $repo --json url,assets --jq '{url: .url, assets: [.assets[] | {name: .name, size: .size}]}'

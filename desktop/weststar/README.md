@@ -26,9 +26,16 @@ POSTMAN_STUDIO_WESTSTAR_BIN=/path/to/weststar POSTMAN_STUDIO_DESKTOP_SMOKE=1 \
 
 ## Windows packaging
 
-Run the **desktop-weststar-windows** GitHub Actions workflow manually (or push a `desktop-v*` tag). It builds patched Weststar with MSYS2 UCRT64, stages the Node runtime + API runtime + web dist, compiles `postman-studio.exe`, and produces:
+Run the **desktop-weststar-windows** GitHub Actions workflow manually, push a `desktop-v*` tag, or dispatch it with a `release_tag` input. It builds patched Weststar with MSYS2 UCRT64, stages the Node runtime + API runtime + web dist, compiles `postman-studio.exe`, and produces:
 
 - `PostmanStudio-Portable.exe`
 - `PostmanStudio-Setup.exe`
+- `SHA256SUMS.txt`
 
-The workflow runs the staged app and the portable exe in headless smoke mode before uploading artifacts.
+The workflow runs the staged app and the portable exe in headless smoke mode before uploading artifacts. On a `desktop-v*` tag push or when `release_tag` is supplied to manual dispatch, it also creates/updates the GitHub Release with those three assets (requires `contents: write`):
+
+```sh
+git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
+# or without a local tag:
+gh workflow run desktop-weststar-windows.yml -f release_tag=desktop-v0.1.0
+```
