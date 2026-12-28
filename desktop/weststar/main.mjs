@@ -181,9 +181,12 @@ async function main() {
   app = api.createApplication(config)
   server = await api.listen(app, 0, '127.0.0.1')
   log('host listening on ' + server.url)
+  const launchedAt = Date.now()
   const result = await runWeststar(server.url)
-  log('weststar exited code=' + String(result.code) + (result.signal ? ' signal=' + String(result.signal) : ''))
-  const exitCode = SMOKE ? 0 : result.code
+  const elapsedMs = Date.now() - launchedAt
+  log('weststar exited code=' + String(result.code) + (result.signal ? ' signal=' + String(result.signal) : '') + ' after ' + String(elapsedMs) + 'ms')
+  let exitCode = 0
+  if (!SMOKE && result.code !== 0 && elapsedMs < 3000) exitCode = result.code
   await stop(exitCode)
 }
 

@@ -13,6 +13,9 @@ jobs:
   build:
     runs-on: windows-2025
     timeout-minutes: 60
+    env:
+      # GitHub Windows runners are administrators; Weststar otherwise refuses to start.
+      NS_ALLOW_ROOT: '1'
     steps:
       - name: Disable CRLF conversion for the Weststar patch
         run: git config --global core.autocrlf false
@@ -165,6 +168,7 @@ jobs:
           if (-not (Test-Path $smoke)) { throw "staged smoke output missing" }
           if (-not (Select-String -Quiet -Path $smoke -Pattern 'Welcome to Postman Studio')) {
             Get-Content $smoke | Select-Object -First 40
+            if (Test-Path "$data\desktop.log") { Get-Content "$data\desktop.log" | Select-Object -Last 30 }
             throw "staged app did not render Postman Studio"
           }
           Write-Host 'staged app smoke passed'
@@ -174,6 +178,7 @@ jobs:
           if (-not (Test-Path $smoke)) { throw "portable smoke output missing" }
           if (-not (Select-String -Quiet -Path $smoke -Pattern 'Welcome to Postman Studio')) {
             Get-Content $smoke | Select-Object -First 40
+            if (Test-Path "$data\desktop.log") { Get-Content "$data\desktop.log" | Select-Object -Last 30 }
             throw "portable exe did not render Postman Studio"
           }
           Write-Host 'portable exe smoke passed'
