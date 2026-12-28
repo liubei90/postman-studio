@@ -9,7 +9,7 @@ Postman Studio 是一个本地优先的 Postman 风格 API 客户端:前端只�
 
 - **界面布局**:移除顶部栏;workspace 切换在左侧面板顶部(收起后位于图标栏),搜索/主题/设置/Cookie 收进图标栏(移动端在侧栏底部);侧栏可折叠并持久化。
 - **集合与请求**:工作区、文件夹集合与 HTTP 文件集合、嵌套文件夹、请求增删改查/复制/重命名;标签页、草稿与布局刷新后恢复;支持 Postman v2.1 导入导出与 cURL 导入/Copy as cURL。
-- **HTTP 文件集合**:`.http` 支持 `@变量 = 值`、响应变量 `@token = #res1.data.token`(`resN`/`# @name`)、`###` 分隔/请求名、注释、头与 JSON/文本体;CodeMirror 编辑/语法着色/保存,Run 内联响应,长响应可折叠/Preview。
+- **HTTP 文件集合**:`.http` 支持变量/响应变量 `@token = #res1.data.token`(`resN`/`# @name`)、`###`、注释、头与体;CodeMirror 编辑/着色/保存,悬浮看变量值,Run 内联响应与原始报文,长响应可折叠/Preview。
 - **ACP 助手**:经 DSH ACP 与 `/mcp` 操作当前工作区,可选模型与推理;见 [配置](apps/api/README.md)。
 - **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 访问令牌)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
 - **变量与脚本**:全局、集合、环境、Local/iterationData 优先级解析与 `{{$guid}}` 等动态变量;请求与集合级 Pre-request / Tests 脚本,提供 `pm.environment`、`pm.globals`、`pm.collectionVariables`、`pm.variables`、`pm.iterationData`、`pm.request`、`pm.response`、`pm.test`、`pm.expect`(Chai)、`pm.sendRequest`、`pm.execution.setNextRequest` 与 console 捕获。

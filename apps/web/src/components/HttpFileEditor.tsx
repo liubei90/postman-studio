@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { basicSetup } from 'codemirror'
 import { EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, hoverTooltip, type DecorationSet } from '@codemirror/view'
 import { FileCode2, Save } from 'lucide-react'
 import {
-  httpFileResponseKey,
   httpFileRequestToDefinition,
   parseHttpFile,
-  resolveHttpFileVariables,
   type HttpFileDocument,
   type HttpFileRequest,
-  type HttpFileResponseCapture,
   type HttpFileTabState,
   type HttpResponseData,
   type SendRequestResult,
@@ -20,7 +17,12 @@ import { t } from '../i18n'
 import { useApp } from '../state/store'
 import { formatDuration, formatSize } from '../utils/format'
 import { localErrorResponse } from '../utils/request'
-import { formatResponseBody, responseTone } from '../utils/response-display'
+import { formatResponseBody, rawResponseFallback, responseTone } from '../utils/response-display'
+import {
+  createHttpFileVariableContext,
+  type HttpFileVariableHoverInfo,
+  type HttpFileVariableScope,
+} from '../utils/http-file-variables'
 import { HttpFileResponseModal } from './HttpFileResponseModal'
 
 /** Props for the HTTP-file collection editor. */
@@ -92,6 +94,108 @@ const tokenClasses = {
 interface EditorDiagnostic {
   line: number
   message: string
+}
+
+interface VariableHoverTarget {
+  name: string
+  display: string
+  from: number
+  to: number
+}
+
+const VARIABLE_REFERENCE_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/gu
+const VARIABLE_DECLARATION_PATTERN = /^(\s*)(@[A-Za-z_][A-Za-z0-9_.-]*)/u
+
+/** Find a variable declaration or {{name}} reference under the hovered document position. */
+function findVariableHoverTarget(doc: Text, pos: number, parsed: HttpFileDocument): VariableHoverTarget | null {
+  const line = doc.lineAt(pos)
+  const referencePattern = new RegExp(VARIABLE_REFERENCE_PATTERN.source, 'gu')
+  let match = referencePattern.exec(line.text)
+  while (match !== null) {
+    const from = line.from + match.index
+    const to = from + match[0].length
+    if (pos >= from && pos <= to) {
+      const name = (match[1] ?? '').trim()
+      if (name !== '') return { name, display: match[0], from, to }
+    }
+    match = referencePattern.exec(line.text)
+  }
+  const variable = parsed.variables.find(candidate => candidate.line === line.number - 1)
+  if (variable === undefined) return null
+  const declaration = VARIABLE_DECLARATION_PATTERN.exec(line.text)
+  if (declaration === null) return null
+  const from = line.from + (declaration[1]?.length ?? 0)
+  if (pos < from || pos > line.to) return null
+  return { name: variable.name, display: declaration[2] ?? '@' + variable.name, from, to: line.to }
+}
+
+/** User-facing scope label for a computed variable tooltip. */
+function variableScopeLabel(scope: HttpFileVariableScope): string {
+  switch (scope) {
+    case 'file': return t('httpFile.variableTooltip.scope.file')
+    case 'response': return t('httpFile.variableTooltip.scope.response')
+    case 'environment': return t('httpFile.variableTooltip.scope.environment')
+    case 'collection': return t('httpFile.variableTooltip.scope.collection')
+    case 'global': return t('httpFile.variableTooltip.scope.global')
+    case 'dynamic': return t('httpFile.variableTooltip.scope.dynamic')
+    case 'unknown': return t('httpFile.variableTooltip.scope.unknown')
+  }
+}
+
+/** Build the DOM content shown when hovering an HTTP-file variable. */
+function buildVariableTooltip(target: VariableHoverTarget, info: HttpFileVariableHoverInfo): HTMLElement {
+  const dom = document.createElement('div')
+  dom.className = 'pm-http-var-tooltip'
+  dom.dataset.scope = info.scope
+  const head = document.createElement('div')
+  head.className = 'pm-http-var-tooltip-head'
+  const name = document.createElement('code')
+  name.className = 'pm-http-var-tooltip-name'
+  name.textContent = target.display
+  const scope = document.createElement('span')
+  scope.className = 'pm-http-var-tooltip-scope'
+  scope.textContent = variableScopeLabel(info.scope)
+  head.append(name, scope)
+  dom.append(head)
+
+  if (info.error !== null) {
+    const error = document.createElement('div')
+    error.className = 'pm-http-var-tooltip-error'
+    error.textContent = info.error
+    dom.append(error)
+    return dom
+  }
+  if (info.scope === 'dynamic') {
+    const note = document.createElement('div')
+    note.className = 'pm-http-var-tooltip-note'
+    note.textContent = t('httpFile.variableTooltip.dynamicHint')
+    dom.append(note)
+    return dom
+  }
+  if (info.scope === 'unknown') {
+    const note = document.createElement('div')
+    note.className = 'pm-http-var-tooltip-note'
+    note.textContent = t('httpFile.variableTooltip.notDefined')
+    dom.append(note)
+    return dom
+  }
+  const label = document.createElement('div')
+  label.className = 'pm-http-var-tooltip-label'
+  label.textContent = t('httpFile.variableTooltip.computed')
+  const value = document.createElement('pre')
+  value.className = 'pm-http-var-tooltip-value'
+  value.textContent = info.value === null || info.value === '' ? t('httpFile.variableTooltip.empty') : info.value
+  dom.append(label, value)
+  if (info.unresolved.length > 0) {
+    const allDynamic = info.unresolved.every(item => item.startsWith('$'))
+    const note = document.createElement('div')
+    note.className = 'pm-http-var-tooltip-note'
+    note.textContent = allDynamic
+      ? t('httpFile.variableTooltip.dynamicHint')
+      : t('httpFile.variableTooltip.unresolved', { names: info.unresolved.map(item => '{{' + item + '}}').join(', ') })
+    dom.append(note)
+  }
+  return dom
 }
 
 /** Clamp a zero-based parser line index onto a CodeMirror document. */
@@ -265,6 +369,7 @@ function buildResponseCard(
   response: HttpResponseData,
   actions: WidgetActions,
 ): HTMLElement {
+  const NEWLINE = String.fromCharCode(10)
   const card = document.createElement('div')
   card.className = 'pm-http-response-card'
   card.dataset.tone = response.error !== null && response.status === 0 ? 'error' : 'normal'
@@ -281,11 +386,11 @@ function buildResponseCard(
     status.append(t('httpFile.requestFailed'))
   }
   else {
-    status.append(`${String(response.status)} ${response.statusText}`)
+    status.append(String(response.status) + ' ' + response.statusText)
   }
   const meta = document.createElement('span')
   meta.className = 'pm-http-response-meta-text'
-  meta.textContent = `${formatDuration(response.durationMs)} · ${formatSize(response.sizeBytes)}`
+  meta.textContent = formatDuration(response.durationMs) + ' · ' + formatSize(response.sizeBytes)
   head.append(status, meta)
 
   if (response.testResults.length > 0) {
@@ -293,7 +398,7 @@ function buildResponseCard(
     const tests = document.createElement('span')
     tests.className = 'pm-badge'
     tests.dataset.tone = passed === response.testResults.length ? 'success' : 'error'
-    tests.textContent = `${String(passed)}/${String(response.testResults.length)} tests`
+    tests.textContent = String(passed) + '/' + String(response.testResults.length) + ' tests'
     head.append(tests)
   }
 
@@ -314,16 +419,40 @@ function buildResponseCard(
     ? t('httpFile.binaryBody', { bytes: response.sizeBytes })
     : formatResponseBody(response)
   const displayText = bodyText === '' ? t('httpFile.emptyBody') : bodyText
-  const lines = displayText.split('\n')
+  const lines = displayText.split(NEWLINE)
   const isLarge = response.bodyEncoding !== 'base64' && (lines.length > 8 || displayText.length > 1600)
 
+  type InlineResponseTab = 'body' | 'rawRequest' | 'rawResponse'
+  const tabOrder: InlineResponseTab[] = ['body', 'rawRequest', 'rawResponse']
+  let activeTab: InlineResponseTab = 'body'
+  let expanded = false
+
+  const bodyTab = button(t('httpFile.body'), 'pm-http-response-tab', () => { selectTab('body') })
+  const rawRequestTab = button(t('response.rawRequest'), 'pm-http-response-tab', () => { selectTab('rawRequest') })
+  const rawResponseTab = button(t('response.rawResponse'), 'pm-http-response-tab', () => { selectTab('rawResponse') })
+  const tabButtons: Record<InlineResponseTab, HTMLButtonElement> = {
+    body: bodyTab,
+    rawRequest: rawRequestTab,
+    rawResponse: rawResponseTab,
+  }
+  const tabs = document.createElement('div')
+  tabs.className = 'pm-http-response-tabs'
+  tabs.setAttribute('role', 'tablist')
+  for (const id of tabOrder) {
+    const tab = tabButtons[id]
+    tab.setAttribute('role', 'tab')
+    tabs.append(tab)
+  }
+
+  const notice = document.createElement('div')
+  notice.className = 'pm-http-response-notice'
+  notice.hidden = true
   const pre = document.createElement('pre')
   pre.className = 'pm-http-response-body'
   const footer = document.createElement('div')
   footer.className = 'pm-http-response-footer'
   const more = document.createElement('span')
   more.className = 'pm-http-response-more'
-  let expanded = false
 
   const expandButton = button(t('httpFile.showAll'), 'pm-http-link-btn', () => {
     expanded = !expanded
@@ -332,7 +461,9 @@ function buildResponseCard(
   const previewButton = button(t('httpFile.preview'), 'pm-http-link-btn', () => { actions.onPreview(request, response) })
   footer.append(more, expandButton, previewButton)
 
-  const renderBody = (): void => {
+  function renderBody(): void {
+    notice.hidden = true
+    pre.dataset.empty = 'false'
     if (!isLarge) {
       pre.textContent = displayText
       pre.dataset.collapsed = 'false'
@@ -348,19 +479,62 @@ function buildResponseCard(
     }
     pre.dataset.collapsed = 'true'
     if (lines.length > 8) {
-      pre.textContent = `${lines.slice(0, 6).join('\n')}\n...`
+      pre.textContent = lines.slice(0, 6).join(NEWLINE) + NEWLINE + '...'
       more.textContent = t('httpFile.moreLines', { count: lines.length - 6 })
     }
     else {
       const shown = displayText.slice(0, 1200)
-      pre.textContent = `${shown}...`
+      pre.textContent = shown + '...'
       more.textContent = t('httpFile.moreCharacters', { count: displayText.length - 1200 })
     }
     expandButton.textContent = t('httpFile.showAll')
   }
 
-  renderBody()
-  card.append(pre, footer)
+  function renderActive(): void {
+    for (const id of tabOrder) {
+      const tab = tabButtons[id]
+      tab.dataset.active = String(id === activeTab)
+      tab.setAttribute('aria-selected', String(id === activeTab))
+    }
+    if (activeTab === 'body') {
+      renderBody()
+      return
+    }
+    footer.hidden = true
+    let rawText = ''
+    let empty = false
+    let noticeText: string | null = null
+    if (activeTab === 'rawRequest') {
+      if (response.rawRequest === null) {
+        empty = true
+        rawText = t('response.rawRequestEmpty')
+      }
+      else {
+        rawText = response.rawRequest.text
+        if (response.rawRequest.bodyEncoding === 'base64') noticeText = t('response.rawRequestBodyBase64')
+      }
+    }
+    else {
+      rawText = rawResponseFallback(response)
+      if (response.rawResponse !== null) {
+        if (response.rawResponse.bodyEncoding === 'base64') noticeText = t('response.rawResponseBodyBase64')
+        else if (response.rawResponse.truncated) noticeText = t('response.rawResponseTruncated')
+      }
+    }
+    pre.dataset.collapsed = 'false'
+    pre.dataset.empty = String(empty)
+    pre.textContent = rawText
+    notice.hidden = noticeText === null
+    notice.textContent = noticeText ?? ''
+  }
+
+  function selectTab(next: InlineResponseTab): void {
+    activeTab = next
+    renderActive()
+  }
+
+  card.append(tabs, notice, pre, footer)
+  renderActive()
   return card
 }
 
@@ -452,25 +626,23 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
   dataRef.current = data
   const uiRef = useRef(ui)
   uiRef.current = ui
-  const responses = httpFileResponses[tab.id] ?? {}
-  const runtimeErrors = useMemo(() => {
-    const captures: Record<string, HttpFileResponseCapture> = {}
-    for (const request of parsed.requests) {
-      const response = responses[request.key]
-      if (response === undefined) continue
-      captures[httpFileResponseKey(request)] = {
-        body: response.body,
-        bodyEncoding: response.bodyEncoding,
-        error: response.error,
-      }
-    }
-    return resolveHttpFileVariables(parsed, captures).errors.filter(error => (
-      error.kind !== 'missing-response'
-      && error.kind !== 'stale-response'
-      && error.kind !== 'duplicate-response'
-      && error.kind !== 'invalid-reference'
-    ))
-  }, [parsed, responses])
+  const rawResponses = httpFileResponses[tab.id]
+  const responses = useMemo<Record<string, HttpResponseData>>(() => rawResponses ?? {}, [rawResponses])
+  const variableContext = useMemo(() => createHttpFileVariableContext({
+    parsed,
+    responses,
+    data,
+    activeEnvironmentId: ui.activeEnvironmentId,
+    collectionId: tab.collectionId,
+  }), [parsed, responses, data, ui.activeEnvironmentId, tab.collectionId])
+  const variableContextRef = useRef(variableContext)
+  variableContextRef.current = variableContext
+  const runtimeErrors = useMemo(() => variableContext.resolutionErrors.filter(error => (
+    error.kind !== 'missing-response'
+    && error.kind !== 'stale-response'
+    && error.kind !== 'duplicate-response'
+    && error.kind !== 'invalid-reference'
+  )), [variableContext])
   const diagnostics = useMemo<EditorDiagnostic[]>(() => {
     const combined: EditorDiagnostic[] = parsed.errors.map(error => ({ line: error.line, message: error.message }))
     for (const error of runtimeErrors) combined.push({ line: error.line, message: error.message })
@@ -542,6 +714,16 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
           EditorView.lineWrapping,
           inlineField,
           editorTheme,
+          hoverTooltip((view, pos) => {
+            const target = findVariableHoverTarget(view.state.doc, pos, parsedRef.current)
+            if (target === null) return null
+            const info = variableContextRef.current.describe(target.name)
+            return {
+              pos: target.from,
+              end: target.to,
+              create: () => ({ dom: buildVariableTooltip(target, info) }),
+            }
+          }, { hoverTime: 150, hideOnChange: true }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString())
           }),

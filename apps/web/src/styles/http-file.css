@@ -274,8 +274,55 @@
   max-height: 240px;
 }
 
+.pm-http-response-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--pm-border);
+  background: var(--pm-bg-elevated);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.pm-http-response-tab {
+  padding: 6px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--pm-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pm-http-response-tab:hover {
+  color: var(--pm-text);
+}
+
+.pm-http-response-tab[data-active='true'] {
+  border-bottom-color: var(--pm-accent);
+  color: var(--pm-accent-strong);
+  font-weight: 600;
+}
+
+.pm-http-response-notice {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--pm-border);
+  background: var(--pm-warn-bg);
+  color: var(--pm-yellow);
+  font-size: 11px;
+}
+
+.pm-http-response-notice[hidden] {
+  display: none;
+}
+
 .pm-http-response-body[data-collapsed='true'] {
   max-height: 120px;
+}
+
+.pm-http-response-body[data-empty='true'] {
+  color: var(--pm-text-muted);
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .pm-http-response-footer {
@@ -336,4 +383,79 @@
 
 .pm-http-preview-tabs .pm-response-tab {
   padding: 0 10px 0 0;
+}
+
+.pm-http-var-tooltip {
+  max-width: 440px;
+  padding: 8px 10px;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pm-text);
+}
+
+.pm-http-var-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pm-http-var-tooltip-name {
+  color: var(--pm-blue);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pm-http-var-tooltip-scope {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--pm-border);
+  border-radius: 4px;
+  color: var(--pm-text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.pm-http-var-tooltip-label {
+  margin-bottom: 4px;
+  color: var(--pm-text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pm-http-var-tooltip-value {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--pm-border);
+  border-radius: 4px;
+  background: var(--pm-code-bg);
+  color: var(--pm-text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.pm-http-var-tooltip-note {
+  margin-top: 5px;
+  color: var(--pm-text-muted);
+  font-size: 10.5px;
+}
+
+.pm-http-var-tooltip-error {
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--pm-error-bg);
+  color: var(--pm-red);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
