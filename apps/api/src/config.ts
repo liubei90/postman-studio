@@ -28,6 +28,7 @@ export interface HostConfig {
   acpSourceProfile: string | null
   dshHome: string
   mcpMaxResponseChars: number
+  mcpWorkspaceId: string | null
 }
 
 /**
@@ -52,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
   const acpAutoApprove = parseBoolean(env.POSTMAN_STUDIO_ACP_AUTO_APPROVE ?? '1', 'POSTMAN_STUDIO_ACP_AUTO_APPROVE')
   const acpPromptTimeoutMs = parseInteger(env.POSTMAN_STUDIO_ACP_TIMEOUT_MS ?? '600000', 'POSTMAN_STUDIO_ACP_TIMEOUT_MS', 1000, 3600000)
   const mcpMaxResponseChars = parseInteger(env.POSTMAN_STUDIO_MCP_MAX_CHARS ?? '200000', 'POSTMAN_STUDIO_MCP_MAX_CHARS', 1000, 2000000)
+  const mcpWorkspaceId = env.POSTMAN_STUDIO_MCP_WORKSPACE_ID?.trim() || null
   return {
     host,
     port,
@@ -72,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HostConfig {
     acpSourceProfile,
     dshHome: resolve(env.DSH_HOME?.trim() || join(homedir(), '.dsh')),
     mcpMaxResponseChars,
+    mcpWorkspaceId,
   }
 }
 

@@ -6,6 +6,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
+import { serveStdio, type StdioServerHandle } from '@modelcontextprotocol/server/stdio'
 import { toNodeHandler } from '@modelcontextprotocol/node'
 import { brand, type WorkspaceId } from '@postman-studio/shared'
 import { registerWorkspaceTools, type McpToolDeps } from './mcp-tools.js'
@@ -25,12 +26,7 @@ export class McpService {
     this.#deps = deps
     this.#token = randomUUID()
     this.#handler = createMcpHandler((context) => {
-      const server = new McpServer(
-        { name: 'postman-studio', version: deps.config.version },
-        { capabilities: { tools: {} } },
-      )
-      registerWorkspaceTools(server, deps, this.#workspaceFromWebRequest(context.requestInfo))
-      return server
+      return this.#createServer(this.#workspaceFromWebRequest(context.requestInfo))
     }, {
       onerror: (error) => {
         console.error('[postman-studio] MCP request failed:', error.message)
@@ -54,6 +50,19 @@ export class McpService {
    */
   endpointFor(workspaceId: WorkspaceId): string {
     return this.#baseOrigin() + '/mcp?token=' + encodeURIComponent(this.#token) + '&workspaceId=' + encodeURIComponent(workspaceId)
+  }
+
+  /**
+   * Serve the workspace MCP tools over a standalone stdio connection.
+   * @param workspaceId - Workspace bound to every tool registered on this connection.
+   * @returns Handle whose close tears down the stdio connection.
+   */
+  createStdioHandle(workspaceId: WorkspaceId): StdioServerHandle {
+    return serveStdio(() => this.#createServer(workspaceId), {
+      onerror: (error) => {
+        console.error('[postman-studio] MCP stdio request failed:', error.message)
+      },
+    })
   }
 
   /**
@@ -116,6 +125,15 @@ export class McpService {
 
   #workspaceFromWebRequest(request: Request | undefined): WorkspaceId {
     return workspaceIdFromRequest(request) ?? this.#deps.workspaceService.activeId()
+  }
+
+  #createServer(workspaceId: WorkspaceId): McpServer {
+    const server = new McpServer(
+      { name: 'postman-studio', version: this.#deps.config.version },
+      { capabilities: { tools: {} } },
+    )
+    registerWorkspaceTools(server, this.#deps, workspaceId)
+    return server
   }
 }
 

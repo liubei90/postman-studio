@@ -32,6 +32,7 @@
 - `mcp-tools.ts` 暴露工作区概览、集合/文件夹/请求/环境/HTTP 文件/历史/Cookie 的查询与写入(含复制、导入导出)、`send_request`、`send_http_file_request`、`run_collection`、`set_active_environment` 与 `generate_code`;写操作复用 `CollectionService`、`EnvironmentService`、`HttpService`、`HttpFileService`、`RunnerService`、`TransferService` 与 `CodegenService`。
 - 模型与推理强度来自 ACP 标准 `session/set_config_option` 选项:`session/new` 返回的 `model`(按 provider 分组的模型列表)与可选的 `reasoning_effort` 投影到 `AcpWorkspaceState.configOptions`;`POST /api/acp/connect` 可在无 prompt 时先建立 session 加载选项,`POST /api/acp/config` 校验选项与取值后调用 `session/set_config_option`。成功选择按工作区在 Host 内存中记住,并在 `reset` 后的新 session 上自动重放;运行中的 turn 禁止修改,Agent 的 `config_option_update` 通知同步更新选项。
 - Provider 配置镜像:DSH 的 `acp` profile 自身不含 `web` profile 的提供商配置。Host 启动 ACP 子进程时读取 source profile 的 `cordis.patch.yml`,只提取 `llm-*` 行及 `insert` 中的 LLM 插件行(保留 `!!js` 表达式,不复制 UI/MCP 等无关行),写入权限 0600 的临时文件并通过 `--patch` 传给 DSH;子进程退出或关闭时删除临时目录。自定义非 DSH ACP 命令(参数不含 `--profile`)不追加该参数;修改 DSH provider 配置后需重启 Host 生效。
+- stdio MCP 入口:`apps/api/src/mcp-stdio.ts` 构建为 `apps/api/lib/mcp-stdio.js`,也可用 `pnpm run mcp:stdio` 启动;它直接打开 Postman Studio SQLite 数据库并注册与 `/mcp` 相同的工具,不需要 Host 或 token,可与运行中的 Host 通过 WAL 共享数据库(stdio 写入后 Host 页面需刷新,HTTP 文件响应捕获按进程隔离)。工作区优先由 `--workspace <id>`/`--workspace-id <id>` 指定,其次 `POSTMAN_STUDIO_MCP_WORKSPACE_ID`,否则使用数据库 active workspace;连接建立后绑定固定,切换工作区需重新连接。`stdout` 仅承载 MCP JSON-RPC,诊断写 `stderr`;stdin 关闭或收到 SIGINT/SIGTERM 时关闭服务和数据库。DSH web profile 可直接使用 `@deepseek-ai/dsh-mcp-client` 的 `transport: stdio`、`command: node`、`args: ["<repo>/apps/api/lib/mcp-stdio.js"]`(可选追加 `--workspace <id>` 或在 `env` 传入与 Host 一致的 `POSTMAN_STUDIO_DATA_DIR`/`POSTMAN_STUDIO_DB`)。
 - 自动权限批准默认开启,`allow_once` 优先于 `allow_always`;关闭后所有权限请求返回 `cancelled`。ACP 启动、prompt 或取消失败写入 `AcpWorkspaceState.error` 与对应的 Assistant 消息;MCP 工具错误通过 `CallToolResult.isError` 文本返回。
 
 | 变量 | 默认值 | 说明 |
@@ -45,6 +46,7 @@
 | `POSTMAN_STUDIO_ACP_SOURCE_PROFILE` | `DSH_PROFILE` 或 `web` | 读取哪个 DSH profile 的 `cordis.patch.yml` 作为 provider 配置来源;设为 `none` 关闭镜像,设为 `acp` 视为无镜像 |
 | `DSH_HOME` | `~/.dsh` | DSH 家目录;用于定位 source profile 配置与共享凭据 |
 | `POSTMAN_STUDIO_MCP_MAX_CHARS` | `200000` | 单个 MCP 工具文本结果上限;超出时截断并附提示 |
+| `POSTMAN_STUDIO_MCP_WORKSPACE_ID` | 空(当前 active workspace) | stdio MCP 入口绑定的工作区 id;仍可被 `--workspace` 参数覆盖 |
 
 ## 失败语义
 

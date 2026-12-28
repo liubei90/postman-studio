@@ -46,6 +46,7 @@
     "dev": "tsx apps/api/src/index.ts",
     "dev:web": "node node_modules/vite/bin/vite.js --config apps/web/vite.config.ts",
     "start": "node apps/api/lib/index.js",
+    "mcp:stdio": "node apps/api/lib/mcp-stdio.js",
     "build:web": "node node_modules/vite/bin/vite.js build --config apps/web/vite.config.ts"
   },
   "devDependencies": {
