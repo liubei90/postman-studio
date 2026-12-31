@@ -45,6 +45,21 @@ export function createEmptyScopes(): VariableScopes {
 }
 
 /**
+ * Merge all non-dynamic variable scopes in Postman precedence order.
+ * @param scopes - Runtime scopes.
+ * @returns Variable values with local values winning over iteration data, environment, collection and globals.
+ */
+export function flattenVariableScopes(scopes: VariableScopes): Record<string, string> {
+  return {
+    ...Object.fromEntries(scopes.global),
+    ...Object.fromEntries(scopes.collection),
+    ...Object.fromEntries(scopes.environment),
+    ...Object.fromEntries(scopes.iterationData),
+    ...Object.fromEntries(scopes.local),
+  }
+}
+
+/**
  * Look up a variable by name using Postman precedence: local, data, environment, collection, global.
  * @param name - Variable name without braces.
  * @param scopes - Runtime scopes.

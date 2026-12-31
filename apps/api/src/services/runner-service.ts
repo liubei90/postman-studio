@@ -148,6 +148,7 @@ export class RunnerService {
         nodes.push({ sortOrder: folder.sortOrder, name: folder.name, kind: 'folder', folder })
       }
       for (const request of requests) {
+        if (request.kind !== 'request') continue
         if (request.folderId !== parentFolderId) continue
         nodes.push({ sortOrder: request.sortOrder, name: request.name, kind: 'request', request })
       }

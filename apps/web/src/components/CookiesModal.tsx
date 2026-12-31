@@ -80,8 +80,8 @@ export function CookiesModal({ onClose }: CookiesModalProps): ReactNode {
                     <td>{cookie.value}</td>
                     <td>{cookie.path}</td>
                     <td>{cookie.expires === null ? t('cookies.session') : formatDateTime(cookie.expires)}</td>
-                    <td>{cookie.secure ? 'Yes' : 'No'}</td>
-                    <td>{cookie.httpOnly ? 'Yes' : 'No'}</td>
+                    <td>{cookie.secure ? t('common.yes') : t('common.no')}</td>
+                    <td>{cookie.httpOnly ? t('common.yes') : t('common.no')}</td>
                     <td>{cookie.sameSite ?? '—'}</td>
                     <td>
                       <button

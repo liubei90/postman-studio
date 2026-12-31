@@ -2,7 +2,7 @@
 
 由 `pnpm run gen-persistence-catalog` 生成，不要手改。
 
-Schema 摘要：sha256:c7df5666e0e736e0046b5b61594b9fd1108e94f4045d4a1f54e2f56845393544
+Schema 摘要：sha256:fb0304383037b308c845578f176c59f7d946379a7a74cb7d95b948eed8704663
 
 ## 表
 
@@ -115,6 +115,8 @@ Schema 摘要：sha256:c7df5666e0e736e0046b5b61594b9fd1108e94f4045d4a1f54e2f5684
 | `sort_order` | `INTEGER` | 是 | 否 | 否 | `0` | — |
 | `created_at` | `TEXT` | 是 | 否 | 否 | — | — |
 | `updated_at` | `TEXT` | 是 | 否 | 否 | — | — |
+| `kind` | `TEXT` | 是 | 否 | 否 | `'request'` | — |
+| `content` | `TEXT` | 是 | 否 | 否 | `''` | — |
 
 ### `settings`
 
@@ -162,3 +164,4 @@ Schema 摘要：sha256:c7df5666e0e736e0046b5b61594b9fd1108e94f4045d4a1f54e2f5684
 |---|---|---|
 | 2026-12-25 | [Postman Studio 初始 schema](persistence-changes/2026-12-25-initial-schema.md) | `sha256:0449872bb50149988c56eeb630eeb70a99501ea3f1af8503fb9107ea46e1099f` |
 | 2026-12-25 | [HTTP 文件集合](persistence-changes/2026-12-25-zz-http-file-collections.md) | `sha256:c7df5666e0e736e0046b5b61594b9fd1108e94f4045d4a1f54e2f56845393544` |
+| 2026-12-31 | [HTTP 文件请求化](persistence-changes/2026-12-31-http-file-requests.md) | `sha256:fb0304383037b308c845578f176c59f7d946379a7a74cb7d95b948eed8704663` |

@@ -16,7 +16,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import type { Collection, Folder as FolderModel, SavedRequest, TextExport } from '@postman-studio/shared'
+import { HTTP_FILE_TEMPLATE, type Collection, type CollectionId, type Folder as FolderModel, type FolderId, type RequestId, type RequestMoveInput, type SavedRequest, type TextExport } from '@postman-studio/shared'
 import { api } from '../api/client'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
@@ -33,6 +33,7 @@ export interface CollectionTreeProps {
 }
 
 type PromptState =
+  | { kind: 'new-http-file'; collectionId: string; folderId: string | null; title: string; initialValue: string }
   | { kind: 'new-folder'; collectionId: string; parentFolderId: string | null; title: string; initialValue: string }
   | { kind: 'rename-collection'; collection: Collection }
   | { kind: 'rename-folder'; folder: FolderModel }
@@ -58,6 +59,8 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
   const { data, ui, activeTab, openRequest, openCollection, openNewRequest, openRunner, setUiUpdater, setResponse, run, toast } = useApp()
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const [draggingId, setDraggingId] = useState<RequestId | null>(null)
+  const [dropHint, setDropHint] = useState<{ key: string; position: 'before' | 'after' | 'inside' } | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
@@ -66,7 +69,7 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
   const folders = data?.folders ?? []
   const requests = data?.requests ?? []
   const activeRequestId = activeTab !== null && activeTab.kind === 'request' ? activeTab.requestId : null
-  const activeHttpCollectionId = activeTab !== null && activeTab.kind === 'httpFile' ? activeTab.collectionId : null
+  const activeHttpFileId = activeTab !== null && activeTab.kind === 'httpFile' ? String(activeTab.requestId ?? activeTab.collectionId) : null
 
   const searchResults = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -102,7 +105,11 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
           || (removedCollectionId !== null && tab.collectionId === removedCollectionId)
         ))
         || (tab.kind === 'runner' && removedCollectionId !== null && tab.collectionId === removedCollectionId)
-        || (tab.kind === 'httpFile' && removedCollectionId !== null && tab.collectionId === removedCollectionId)
+        || (tab.kind === 'httpFile' && (
+          (tab.requestId !== null && removedRequestIds.has(tab.requestId))
+          || (tab.requestId === null && removedRequestIds.has(String(tab.collectionId)))
+          || (removedCollectionId !== null && tab.collectionId === removedCollectionId)
+        ))
         || (tab.kind === 'environment' && removedEnvironmentId !== null && tab.environmentId === removedEnvironmentId)
       ))
       .map(tab => tab.id)
@@ -154,36 +161,17 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
     },
   })
 
-  const httpCollectionMenu = (collection: Collection): ContextMenuItem[] => [
-    { label: t('context.open'), icon: <ExternalLink size={14} />, onClick: () => { openCollection(collection.id) } },
-    { label: t('context.rename'), icon: <Pencil size={14} />, onClick: () => { setPrompt({ kind: 'rename-collection', collection }) } },
-    {
-      label: t('context.duplicate'),
-      icon: <Copy size={14} />,
-      onClick: () => {
-        void run(async () => {
-          await api.post(`/api/collections/${collection.id}/duplicate`)
-          return true
-        }, { refresh: true, successMessage: t('toast.duplicated') })
-      },
-    },
-    {
-      label: t('context.export'),
-      icon: <Download size={14} />,
-      onClick: () => {
-        const filename = collection.name.endsWith('.http') ? collection.name : `${collection.name}.http`
-        downloadText(filename, collection.content, 'text/plain;charset=utf-8')
-        toast(t('toast.exported'), 'success')
-      },
-    },
-    deleteCollectionItem(collection),
-  ]
-
   const collectionMenu = (collection: Collection): ContextMenuItem[] => {
-    if (collection.kind === 'http') return httpCollectionMenu(collection)
     return [
       { label: t('context.editCollection'), icon: <Pencil size={14} />, onClick: () => { openCollection(collection.id) } },
       { label: t('context.addRequest'), icon: <Plus size={14} />, onClick: () => { openNewRequest(collection.id, null) } },
+      {
+        label: t('context.addHttpFile'),
+        icon: <FileCode2 size={14} />,
+        onClick: () => {
+          setPrompt({ kind: 'new-http-file', collectionId: collection.id, folderId: null, title: t('prompt.newHttpFile'), initialValue: '' })
+        },
+      },
       {
         label: t('context.addFolder'),
         icon: <FolderPlus size={14} />,
@@ -219,6 +207,13 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
 
   const folderMenu = (folder: FolderModel): ContextMenuItem[] => [
     { label: t('context.addRequest'), icon: <Plus size={14} />, onClick: () => { openNewRequest(folder.collectionId, folder.id) } },
+    {
+      label: t('context.addHttpFile'),
+      icon: <FileCode2 size={14} />,
+      onClick: () => {
+        setPrompt({ kind: 'new-http-file', collectionId: folder.collectionId, folderId: folder.id, title: t('prompt.newHttpFile'), initialValue: '' })
+      },
+    },
     {
       label: t('context.addFolder'),
       icon: <FolderPlus size={14} />,
@@ -258,24 +253,37 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
     },
   ]
 
-  const requestMenu = (request: SavedRequest): ContextMenuItem[] => [
-    { label: t('context.open'), icon: <ExternalLink size={14} />, onClick: () => { openRequest(request.id) } },
-    {
-      label: t('context.rename'),
-      icon: <Pencil size={14} />,
-      onClick: () => { setPrompt({ kind: 'rename-request', request }) },
-    },
-    {
-      label: t('context.duplicate'),
-      icon: <Copy size={14} />,
-      onClick: () => {
-        void run(async () => {
-          await api.post(`/api/requests/${request.id}/duplicate`)
-          return true
-        }, { refresh: true, successMessage: t('toast.duplicated') })
+  const requestMenu = (request: SavedRequest): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [
+      { label: t('context.open'), icon: <ExternalLink size={14} />, onClick: () => { openRequest(request.id) } },
+      {
+        label: t('context.rename'),
+        icon: <Pencil size={14} />,
+        onClick: () => { setPrompt({ kind: 'rename-request', request }) },
       },
-    },
-    {
+      {
+        label: t('context.duplicate'),
+        icon: <Copy size={14} />,
+        onClick: () => {
+          void run(async () => {
+            await api.post(`/api/requests/${request.id}/duplicate`)
+            return true
+          }, { refresh: true, successMessage: t('toast.duplicated') })
+        },
+      },
+    ]
+    if (request.kind === 'http') {
+      items.push({
+        label: t('context.export'),
+        icon: <Download size={14} />,
+        onClick: () => {
+          const filename = request.name.endsWith('.http') ? request.name : `${request.name}.http`
+          downloadText(filename, request.content, 'text/plain;charset=utf-8')
+          toast(t('toast.exported'), 'success')
+        },
+      })
+    }
+    items.push({
       label: t('context.delete'),
       icon: <Trash2 size={14} />,
       danger: true,
@@ -295,8 +303,9 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
           },
         })
       },
-    },
-  ]
+    })
+    return items
+  }
 
   const openMenu = (event: React.MouseEvent, items: ContextMenuItem[]): void => {
     event.preventDefault()
@@ -311,33 +320,130 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
     setMenu({ x: rect.right - 10, y: rect.bottom + 4, items })
   }
 
-  const renderRequestRow = (request: SavedRequest, depth: number): ReactNode => (
-    <div
-      key={request.id}
-      className="pm-tree-row"
-      data-kind="request"
-      data-selected={activeRequestId === request.id}
-      style={{ paddingLeft: 4 + depth * 14 }}
-      onContextMenu={(event) => { openMenu(event, requestMenu(request)) }}
-    >
-      <button type="button" className="pm-tree-row-main" onClick={() => { openRequest(request.id) }}>
-        <span className="pm-tree-caret" aria-hidden="true" />
-        <span className={`pm-tree-method pm-method-${request.method.toLowerCase()}`}>{request.method}</span>
-        <span className="pm-tree-label">{request.name}</span>
-      </button>
-      <div className="pm-tree-row-actions">
-        <button
-          type="button"
-          className="pm-icon-btn"
-          data-size="small"
-          aria-label={t('common.more')}
-          onClick={(event) => { openMenuAt(event, requestMenu(request)) }}
-        >
-          <MoreHorizontal size={14} />
+  const clearDragState = (): void => {
+    setDraggingId(null)
+    setDropHint(null)
+  }
+
+  const moveRequest = async (requestId: RequestId, input: RequestMoveInput): Promise<void> => {
+    const moved = await run(async () => {
+      await api.post(`/api/requests/${requestId}/move`, input)
+      return true
+    }, { refresh: true })
+    if (moved !== true) return
+    setUiUpdater(previous => ({
+      ...previous,
+      tabs: previous.tabs.map((tab) => {
+        if (tab.kind === 'request' && tab.requestId === requestId) {
+          return { ...tab, collectionId: input.collectionId, folderId: input.folderId }
+        }
+        if (tab.kind === 'httpFile' && (tab.requestId === requestId || (tab.requestId === null && String(tab.collectionId) === String(requestId)))) {
+          return { ...tab, requestId, collectionId: input.collectionId }
+        }
+        return tab
+      }),
+    }))
+  }
+
+  const requestDropPosition = (event: React.DragEvent<HTMLElement>): 'before' | 'after' => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  }
+
+  const handleRequestDragOver = (event: React.DragEvent<HTMLElement>, request: SavedRequest): void => {
+    if (draggingId === null || draggingId === request.id) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    setDropHint({ key: `request:${request.id}`, position: requestDropPosition(event) })
+  }
+
+  const handleRequestDrop = (event: React.DragEvent<HTMLElement>, target: SavedRequest): void => {
+    if (draggingId === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const movedId = draggingId
+    const position = requestDropPosition(event)
+    clearDragState()
+    if (movedId === target.id) return
+    void moveRequest(movedId, {
+      collectionId: target.collectionId,
+      folderId: target.folderId,
+      ...(position === 'before' ? { beforeRequestId: target.id } : { afterRequestId: target.id }),
+    })
+  }
+
+  const handleContainerDragOver = (event: React.DragEvent<HTMLElement>, key: string): void => {
+    if (draggingId === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    setDropHint({ key, position: 'inside' })
+  }
+
+  const handleContainerDrop = (event: React.DragEvent<HTMLElement>, collectionId: CollectionId, folderId: FolderId | null): void => {
+    if (draggingId === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const movedId = draggingId
+    clearDragState()
+    void moveRequest(movedId, { collectionId, folderId })
+  }
+
+  const renderRequestRow = (request: SavedRequest, depth: number): ReactNode => {
+    const isHttpFile = request.kind === 'http'
+    const dropPosition = dropHint?.key === `request:${request.id}` ? dropHint.position : undefined
+    return (
+      <div
+        key={request.id}
+        className="pm-tree-row"
+        data-kind={isHttpFile ? 'httpFile' : 'request'}
+        data-selected={activeRequestId === request.id || activeHttpFileId === String(request.id)}
+        data-drop={dropPosition}
+        draggable
+        style={{ paddingLeft: 4 + depth * 14 }}
+        onContextMenu={(event) => { openMenu(event, requestMenu(request)) }}
+        onDragStart={(event) => {
+          event.stopPropagation()
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', request.id)
+          setDraggingId(request.id)
+        }}
+        onDragEnd={clearDragState}
+        onDragOver={(event) => { handleRequestDragOver(event, request) }}
+        onDrop={(event) => { handleRequestDrop(event, request) }}
+      >
+        <button type="button" className="pm-tree-row-main" onClick={() => { openRequest(request.id) }}>
+          <span className="pm-tree-caret" aria-hidden="true" />
+          {isHttpFile
+            ? (
+              <>
+                <span className="pm-tree-icon"><FileCode2 size={14} /></span>
+                <span className="pm-tree-label">{request.name}</span>
+                <span className="pm-tree-kind">HTTP</span>
+              </>
+            )
+            : (
+              <>
+                <span className={`pm-tree-method pm-method-${request.method.toLowerCase()}`}>{request.method}</span>
+                <span className="pm-tree-label">{request.name}</span>
+              </>
+            )}
         </button>
+        <div className="pm-tree-row-actions">
+          <button
+            type="button"
+            className="pm-icon-btn"
+            data-size="small"
+            aria-label={t('common.more')}
+            onClick={(event) => { openMenuAt(event, requestMenu(request)) }}
+          >
+            <MoreHorizontal size={14} />
+          </button>
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   const renderFolderRow = (folder: FolderModel, depth: number): ReactNode => {
     const isCollapsed = collapsed.has(folder.id)
@@ -346,8 +452,11 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
         <div
           className="pm-tree-row"
           data-kind="folder"
+          data-drop={dropHint?.key === `folder:${folder.id}` ? dropHint.position : undefined}
           style={{ paddingLeft: 4 + depth * 14 }}
           onContextMenu={(event) => { openMenu(event, folderMenu(folder)) }}
+          onDragOver={(event) => { handleContainerDragOver(event, `folder:${folder.id}`) }}
+          onDrop={(event) => { handleContainerDrop(event, folder.collectionId, folder.id) }}
         >
           <button type="button" className="pm-tree-row-main" onClick={() => { toggle(folder.id) }} aria-expanded={!isCollapsed}>
             <span className="pm-tree-caret">{isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
@@ -401,44 +510,16 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
 
   const renderCollection = (collection: Collection): ReactNode => {
     const items = collectionMenu(collection)
-    if (collection.kind === 'http') {
-      return (
-        <div key={collection.id}>
-          <div
-            className="pm-tree-row"
-            data-kind="collection"
-            data-collection-kind="http"
-            data-selected={activeHttpCollectionId === collection.id}
-            onContextMenu={(event) => { openMenu(event, items) }}
-          >
-            <button type="button" className="pm-tree-row-main" onClick={() => { openCollection(collection.id) }}>
-              <span className="pm-tree-caret" aria-hidden="true" />
-              <span className="pm-tree-icon"><FileCode2 size={15} /></span>
-              <span className="pm-tree-label">{collection.name}</span>
-              <span className="pm-tree-kind">HTTP</span>
-            </button>
-            <div className="pm-tree-row-actions">
-              <button
-                type="button"
-                className="pm-icon-btn"
-                data-size="small"
-                aria-label={t('common.more')}
-                onClick={(event) => { openMenuAt(event, items) }}
-              >
-                <MoreHorizontal size={14} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )
-    }
     const isCollapsed = collapsed.has(collection.id)
     return (
       <div key={collection.id}>
         <div
           className="pm-tree-row"
           data-kind="collection"
+          data-drop={dropHint?.key === `collection:${collection.id}` ? dropHint.position : undefined}
           onContextMenu={(event) => { openMenu(event, items) }}
+          onDragOver={(event) => { handleContainerDragOver(event, `collection:${collection.id}`) }}
+          onDrop={(event) => { handleContainerDrop(event, collection.id, null) }}
         >
           <button type="button" className="pm-tree-row-main" onClick={() => { toggle(collection.id) }} aria-expanded={!isCollapsed}>
             <span className="pm-tree-caret">{isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
@@ -479,6 +560,27 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
 
   const submitPrompt = async (value: string): Promise<boolean> => {
     if (prompt === null || data === null) return false
+    if (prompt.kind === 'new-http-file') {
+      const created = await run(
+        () => api.post<SavedRequest>('/api/requests', {
+          collectionId: prompt.collectionId,
+          folderId: prompt.folderId,
+          name: value,
+          kind: 'http',
+          content: HTTP_FILE_TEMPLATE,
+        }),
+        { refresh: true },
+      )
+      if (created === undefined) return false
+      setCollapsed((previous) => {
+        const next = new Set(previous)
+        next.delete(prompt.collectionId)
+        if (prompt.folderId !== null) next.delete(prompt.folderId)
+        return next
+      })
+      openRequest(created.id)
+      return true
+    }
     if (prompt.kind === 'new-folder') {
       const result = await run(
         () => api.post('/api/folders', { collectionId: prompt.collectionId, parentFolderId: prompt.parentFolderId, name: value, description: '' }),
@@ -503,7 +605,7 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
       setUiUpdater(previous => ({
         ...previous,
         tabs: previous.tabs.map(tab => (
-          tab.collectionId === collectionId && (tab.kind === 'collection' || tab.kind === 'httpFile')
+          tab.kind === 'collection' && tab.collectionId === collectionId
             ? { ...tab, title: value }
             : tab
         )),
@@ -529,7 +631,9 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
       tabs: previous.tabs.map(tab => (
         tab.kind === 'request' && tab.requestId === request.id
           ? { ...tab, title: value, draft: { ...tab.draft, name: value } }
-          : tab
+          : tab.kind === 'httpFile' && (tab.requestId === request.id || (tab.requestId === null && String(tab.collectionId) === String(request.id)))
+            ? { ...tab, title: value, requestId: request.id, collectionId: request.collectionId }
+            : tab
       )),
     }))
     return true
@@ -538,7 +642,7 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
   let promptTitle = ''
   let promptInitial = ''
   if (prompt !== null) {
-    if (prompt.kind === 'new-folder') {
+    if (prompt.kind === 'new-folder' || prompt.kind === 'new-http-file') {
       promptTitle = prompt.title
       promptInitial = prompt.initialValue
     }
@@ -569,13 +673,12 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
                 type="button"
                 className="pm-tree-row-main"
                 onClick={() => {
-                  if (collection.kind === 'http') openCollection(collection.id)
-                  else toggle(collection.id)
+                  toggle(collection.id)
                   setSearch('')
                 }}
               >
                 <span className="pm-tree-caret" aria-hidden="true" />
-                <span className="pm-tree-icon">{collection.kind === 'http' ? <FileCode2 size={15} /> : <Folder size={15} />}</span>
+                <span className="pm-tree-icon"><Folder size={15} /></span>
                 <span className="pm-tree-label">{collection.name}</span>
               </button>
             </div>
@@ -622,7 +725,7 @@ export function CollectionTree({ onNewCollection, onOpenImport }: CollectionTree
           title={promptTitle}
           label={t('common.name')}
           initialValue={promptInitial}
-          confirmLabel={prompt.kind === 'new-folder' ? t('common.create') : t('common.save')}
+          confirmLabel={prompt.kind === 'new-folder' || prompt.kind === 'new-http-file' ? t('common.create') : t('common.save')}
           onSubmit={submitPrompt}
           onClose={() => { setPrompt(null) }}
         />

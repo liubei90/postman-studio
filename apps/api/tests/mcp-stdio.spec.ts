@@ -73,9 +73,7 @@ describe('stdio MCP server', () => {
       const precreated = setup.services.collections.create({
         workspaceId,
         name: 'Precreated from Host',
-        kind: 'folder',
         description: '',
-        content: '',
         variables: [],
       })
       precreatedId = precreated.id

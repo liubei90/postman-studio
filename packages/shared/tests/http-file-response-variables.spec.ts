@@ -110,14 +110,14 @@ describe('HTTP file response variables', () => {
       'GET https://example.test/four',
     ].join('\n'))
     const messages = parsed.errors.map(error => error.message)
-    expect(messages.some(message => message.includes('must start with # followed by a response name'))).toBe(true)
-    expect(messages.some(message => message.includes('empty property name'))).toBe(true)
-    expect(messages.some(message => message.includes('invalid bracket segment'))).toBe(true)
-    expect(messages.some(message => message.includes('unterminated quoted key'))).toBe(true)
-    expect(messages.some(message => message.includes('must start with a letter or underscore'))).toBe(true)
-    expect(messages.some(message => message.includes('Duplicate response name "dup"'))).toBe(true)
-    expect(messages.some(message => message.includes('Response "res9" is not defined'))).toBe(true)
-    expect(messages.some(message => message.includes('conflicts with automatic alias res4'))).toBe(true)
+    expect(messages.some(message => message.includes('后跟响应名称'))).toBe(true)
+    expect(messages.some(message => message.includes('缺少属性名'))).toBe(true)
+    expect(messages.some(message => message.includes('无效的括号片段'))).toBe(true)
+    expect(messages.some(message => message.includes('带引号键未闭合'))).toBe(true)
+    expect(messages.some(message => message.includes('需以字母或下划线开头'))).toBe(true)
+    expect(messages.some(message => message.includes('响应名称 "dup" 重复'))).toBe(true)
+    expect(messages.some(message => message.includes('未定义响应 "res9"'))).toBe(true)
+    expect(messages.some(message => message.includes('与自动别名 res4 冲突'))).toBe(true)
     expect(parsed.requests[3]?.responseName).toBeNull()
   })
 
@@ -135,12 +135,12 @@ describe('HTTP file response variables', () => {
 
     const missing = resolveHttpFileVariables(parsed, {})
     expect(missing.errors.map(error => error.kind)).toEqual(['missing-response', 'missing-response'])
-    expect(missing.errors[0]?.message).toContain('has not been captured yet')
-    expect(missing.errors[0]?.message).toContain('Run request 1 first')
+    expect(missing.errors[0]?.message).toContain('尚未捕获响应')
+    expect(missing.errors[0]?.message).toContain('请先运行请求 1')
 
     const stale = resolveHttpFileVariables(parsed, { res1: { body: '{}', stale: true } })
     expect(stale.errors.every(error => error.kind === 'stale-response')).toBe(true)
-    expect(stale.errors[0]?.message).toContain('stale')
+    expect(stale.errors[0]?.message).toContain('已过期')
 
     const failed = resolveHttpFileVariables(parsed, { res1: { body: '', error: 'connect ECONNREFUSED' } })
     expect(failed.errors.every(error => error.kind === 'response-error')).toBe(true)

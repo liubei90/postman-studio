@@ -22,7 +22,7 @@ export interface BodyEditorProps {
 }
 
 const RAW_LANGUAGE_LABELS: Readonly<Record<RawLanguage, string>> = {
-  text: 'Text',
+  text: '文本',
   json: 'JSON',
   xml: 'XML',
   html: 'HTML',

@@ -13,6 +13,7 @@ import {
   environmentIdSchema,
   folderIdSchema,
   requestDefinitionSchema,
+  requestIdSchema,
   requestScriptsSchema,
   variableRowSchema,
   workspaceIdSchema,
@@ -53,8 +54,6 @@ export const collectionCreateSchema = z.object({
   workspaceId: workspaceIdSchema,
   name: z.string().trim().min(1).max(200),
   description: z.string().max(20000).default(''),
-  kind: z.enum(['folder', 'http']).default('folder'),
-  content: z.string().max(2_000_000).default(''),
   auth: authConfigSchema.optional(),
   variables: z.array(variableRowSchema).default([]),
   scripts: requestScriptsSchema.optional(),
@@ -65,7 +64,6 @@ export type CollectionCreateInput = z.infer<typeof collectionCreateSchema>
 export const collectionUpdateSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(20000).optional(),
-  content: z.string().max(2_000_000).optional(),
   auth: authConfigSchema.optional(),
   variables: z.array(variableRowSchema).optional(),
   scripts: requestScriptsSchema.optional(),
@@ -94,6 +92,8 @@ export const requestCreateSchema = requestDefinitionSchema.extend({
   collectionId: collectionIdSchema,
   folderId: folderIdSchema.nullable().default(null),
   sortOrder: z.number().int().min(0).optional(),
+  kind: z.enum(['request', 'http']).default('request'),
+  content: z.string().max(2_000_000).default(''),
 })
 export type RequestCreateInput = z.infer<typeof requestCreateSchema>
 
@@ -102,8 +102,20 @@ export const requestUpdateSchema = z.object({
   definition: requestDefinitionSchema,
   folderId: folderIdSchema.nullable().optional(),
   sortOrder: z.number().int().min(0).optional(),
+  content: z.string().max(2_000_000).optional(),
 })
 export type RequestUpdateInput = z.infer<typeof requestUpdateSchema>
+
+/** Move one request (or HTTP file) to a collection/folder, optionally before or after a sibling request. */
+export const requestMoveSchema = z.object({
+  collectionId: collectionIdSchema,
+  folderId: folderIdSchema.nullable().default(null),
+  beforeRequestId: requestIdSchema.nullable().optional(),
+  afterRequestId: requestIdSchema.nullable().optional(),
+}).refine(input => (input.beforeRequestId ?? null) === null || (input.afterRequestId ?? null) === null, {
+  message: 'beforeRequestId 与 afterRequestId 只能指定一个',
+})
+export type RequestMoveInput = z.infer<typeof requestMoveSchema>
 
 /** Create environment payload. */
 export const environmentCreateSchema = z.object({
@@ -150,6 +162,7 @@ export const httpFileTabStateSchema: z.ZodType<HttpFileTabState> = z.object({
   id: z.string().min(1),
   kind: z.literal('httpFile'),
   title: z.string(),
+  requestId: z.string().min(1).transform(value => value as RequestId).nullable().default(null),
   collectionId: z.string().min(1).transform(value => value as CollectionId),
   draft: z.string(),
   dirty: z.boolean(),
@@ -178,10 +191,10 @@ export const sendRequestSchema = z.object({
 })
 export type SendRequestInput = z.infer<typeof sendRequestSchema>
 
-/** Send one request parsed from an HTTP-file collection. */
+/** Send one request parsed from an HTTP-file request. */
 export const httpFileSendSchema = z.object({
   workspaceId: workspaceIdSchema,
-  collectionId: collectionIdSchema,
+  requestId: z.string().min(1).transform(value => value as RequestId),
   requestIndex: z.number().int().min(0),
   environmentId: environmentIdSchema.nullable().default(null),
   content: z.string().max(2_000_000).optional(),

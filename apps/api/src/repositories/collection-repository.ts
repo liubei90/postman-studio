@@ -22,6 +22,7 @@ import {
   type FolderId,
   type RequestDefinition,
   type RequestId,
+  type RequestKind,
   type RequestScripts,
   type SavedRequest,
   type VariableRow,
@@ -35,8 +36,6 @@ const collectionRowSchema = z.object({
   workspace_id: z.string(),
   name: z.string(),
   description: z.string(),
-  kind: z.enum(['folder', 'http']),
-  content: z.string(),
   auth_json: z.string(),
   variables_json: z.string(),
   scripts_json: z.string(),
@@ -60,6 +59,8 @@ const requestRowSchema = z.object({
   id: z.string(),
   collection_id: z.string(),
   folder_id: z.string().nullable(),
+  kind: z.enum(['request', 'http']),
+  content: z.string(),
   name: z.string(),
   description: z.string(),
   method: z.string(),
@@ -79,9 +80,9 @@ const requestRowSchema = z.object({
 const idRowSchema = z.object({ id: z.string() })
 const maxOrderRowSchema = z.object({ max_order: z.number().nullable() })
 
-const COLLECTION_COLUMNS = 'id, workspace_id, name, description, kind, content, auth_json, variables_json, scripts_json, sort_order, created_at, updated_at'
+const COLLECTION_COLUMNS = 'id, workspace_id, name, description, auth_json, variables_json, scripts_json, sort_order, created_at, updated_at'
 const FOLDER_COLUMNS = 'id, collection_id, parent_folder_id, name, description, sort_order, created_at, updated_at'
-const REQUEST_COLUMNS = 'id, collection_id, folder_id, name, description, method, url, params_json, path_variables_json, headers_json, body_json, auth_json, scripts_json, settings_json, sort_order, created_at, updated_at'
+const REQUEST_COLUMNS = 'id, collection_id, folder_id, kind, content, name, description, method, url, params_json, path_variables_json, headers_json, body_json, auth_json, scripts_json, settings_json, sort_order, created_at, updated_at'
 
 /** Repository owning collections, folders and requests. */
 export class CollectionRepository {
@@ -111,14 +112,12 @@ export class CollectionRepository {
   /** Insert a collection row. */
   createCollection(collection: Collection): Collection {
     this.#db
-      .prepare(`INSERT INTO collections (${COLLECTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT INTO collections (${COLLECTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         collection.id,
         collection.workspaceId,
         collection.name,
         collection.description,
-        collection.kind,
-        collection.content,
         stringifyJson(collection.auth),
         stringifyJson(collection.variables),
         stringifyJson(collection.scripts),
@@ -132,15 +131,10 @@ export class CollectionRepository {
   /** Replace mutable collection fields. */
   updateCollection(collection: Collection): Collection {
     this.#db
-      .prepare(
-        `UPDATE collections
-         SET name = ?, description = ?, content = ?, auth_json = ?, variables_json = ?, scripts_json = ?, sort_order = ?, updated_at = ?
-         WHERE id = ?`,
-      )
+      .prepare('UPDATE collections SET name = ?, description = ?, auth_json = ?, variables_json = ?, scripts_json = ?, sort_order = ?, updated_at = ? WHERE id = ?')
       .run(
         collection.name,
         collection.description,
-        collection.content,
         stringifyJson(collection.auth),
         stringifyJson(collection.variables),
         stringifyJson(collection.scripts),
@@ -289,7 +283,7 @@ export class CollectionRepository {
     return this.#db
       .prepare(
         `SELECT r.id, r.collection_id, r.folder_id, r.name, r.description, r.method, r.url, r.params_json,
-                r.path_variables_json, r.headers_json, r.body_json, r.auth_json, r.scripts_json, r.settings_json,
+                r.kind, r.content, r.path_variables_json, r.headers_json, r.body_json, r.auth_json, r.scripts_json, r.settings_json,
                 r.sort_order, r.created_at, r.updated_at
          FROM requests r JOIN collections c ON c.id = r.collection_id
          WHERE c.workspace_id = ? ORDER BY r.sort_order, r.created_at, r.id`,
@@ -316,11 +310,13 @@ export class CollectionRepository {
   /** Insert a saved request. */
   createRequest(request: SavedRequest): SavedRequest {
     this.#db
-      .prepare(`INSERT INTO requests (${REQUEST_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT INTO requests (${REQUEST_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         request.id,
         request.collectionId,
         request.folderId,
+        request.kind,
+        request.content,
         request.name,
         request.description,
         request.method,
@@ -343,11 +339,12 @@ export class CollectionRepository {
   updateRequest(request: SavedRequest): SavedRequest {
     this.#db
       .prepare(
-        `UPDATE requests SET folder_id = ?, name = ?, description = ?, method = ?, url = ?, params_json = ?,
+        `UPDATE requests SET collection_id = ?, folder_id = ?, name = ?, description = ?, method = ?, url = ?, params_json = ?,
            path_variables_json = ?, headers_json = ?, body_json = ?, auth_json = ?, scripts_json = ?, settings_json = ?,
-           sort_order = ?, updated_at = ? WHERE id = ?`,
+           content = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
       )
       .run(
+        request.collectionId,
         request.folderId,
         request.name,
         request.description,
@@ -360,6 +357,7 @@ export class CollectionRepository {
         stringifyJson(request.auth),
         stringifyJson(request.scripts),
         stringifyJson(request.settings),
+        request.content,
         request.sortOrder,
         request.updatedAt,
         request.id,
@@ -406,8 +404,6 @@ export class CollectionRepository {
       workspaceId: brand<string, 'WorkspaceId'>(row.workspace_id),
       name: row.name,
       description: row.description,
-      kind: row.kind,
-      content: row.content,
       auth: parseJsonValue<AuthConfig>(row.auth_json, authConfigSchema, 'collections.auth_json'),
       variables: parseJsonValue<VariableRow[]>(row.variables_json, z.array(variableRowSchema), 'collections.variables_json'),
       scripts: parseJsonValue<RequestScripts>(row.scripts_json, requestScriptsSchema, 'collections.scripts_json'),
@@ -449,6 +445,8 @@ export class CollectionRepository {
     return {
       ...definition,
       id: brand<string, 'RequestId'>(row.id),
+      kind: row.kind,
+      content: row.content,
       collectionId: brand<string, 'CollectionId'>(row.collection_id),
       folderId: row.folder_id === null ? null : brand<string, 'FolderId'>(row.folder_id),
       sortOrder: row.sort_order,
@@ -466,12 +464,14 @@ export class CollectionRepository {
  * @returns Saved request with a fresh id.
  */
 export function toSavedRequest(
-  definition: RequestDefinition,
+  definition: RequestDefinition & { kind?: RequestKind; content?: string },
   placement: { collectionId: CollectionId; folderId: FolderId | null; sortOrder: number },
   now = new Date().toISOString(),
 ): SavedRequest {
   return {
     ...definition,
+    kind: definition.kind ?? 'request',
+    content: definition.content ?? '',
     id: brand<string, 'RequestId'>(newId()),
     collectionId: placement.collectionId,
     folderId: placement.folderId,

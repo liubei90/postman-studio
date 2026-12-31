@@ -5,6 +5,7 @@
 
 import {
   httpFileResponseKey,
+  parseHttpFileScriptExpression,
   resolveHttpFileVariables,
   type AppSnapshot,
   type CollectionId,
@@ -18,7 +19,7 @@ import {
 } from '@postman-studio/shared'
 
 /** Where a variable value resolved from. */
-export type HttpFileVariableScope = 'file' | 'response' | 'environment' | 'collection' | 'global' | 'dynamic' | 'unknown'
+export type HttpFileVariableScope = 'file' | 'response' | 'environment' | 'collection' | 'global' | 'dynamic' | 'script' | 'unknown'
 
 /** Computed hover information for one variable name. */
 export interface HttpFileVariableHoverInfo {
@@ -104,6 +105,16 @@ export function createHttpFileVariableContext(input: HttpFileVariableContextInpu
   const collectionMap = enabledVariableMap(collection?.variables ?? [])
 
   const lookup = (name: string): RawVariable | null => {
+    if (name.startsWith('@')) {
+      const scriptExpression = parseHttpFileScriptExpression(name)
+      if (scriptExpression.error !== null || scriptExpression.module === null) {
+        return { scope: 'script', value: null, error: scriptExpression.error ?? '无效的脚本表达式。', dynamic: false }
+      }
+      if (!parsed.scripts.some(script => script.name === scriptExpression.module)) {
+        return { scope: 'script', value: null, error: '脚本模块“' + scriptExpression.module + '”未定义。', dynamic: false }
+      }
+      return { scope: 'script', value: null, error: null, dynamic: false }
+    }
     const fileVariable = fileVariables.get(name)
     if (fileVariable !== undefined) {
       const scope = fileVariable.isResponse ? 'response' : 'file'
@@ -152,7 +163,8 @@ export function createHttpFileVariableContext(input: HttpFileVariableContextInpu
     let match = pattern.exec(value)
     while (match !== null) {
       const nestedName = (match[1] ?? '').trim()
-      if (nestedName !== '' && !unresolved.includes(nestedName)) unresolved.push(nestedName)
+      const isScriptExpression = nestedName.startsWith('@') && parseHttpFileScriptExpression(nestedName).error === null
+      if (nestedName !== '' && !isScriptExpression && !unresolved.includes(nestedName)) unresolved.push(nestedName)
       match = pattern.exec(value)
     }
     return { name, scope: target.scope, value, error: null, unresolved }

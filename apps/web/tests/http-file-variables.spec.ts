@@ -55,7 +55,7 @@ describe('HTTP file variable hover context', () => {
     })
     expect(context.describe('baseUrl')).toMatchObject({ scope: 'file', value: 'http://localhost', error: null })
     expect(context.describe('token')).toMatchObject({ scope: 'response', value: null })
-    expect(context.describe('token').error).toContain('has not been captured yet')
+    expect(context.describe('token').error).toContain('尚未捕获响应')
     expect(context.describe('authHeader')).toMatchObject({
       scope: 'file',
       value: 'Bearer {{token}}',
@@ -99,5 +99,37 @@ describe('HTTP file variable hover context', () => {
       collectionId: null,
     })
     expect(failed.describe('token').error).toContain('connect ECONNREFUSED')
+  })
+
+  it('labels script expressions as send-time JavaScript values without executing them', () => {
+    const scripted = parseHttpFile([
+      '# @script auth',
+      'module.exports = { token() { return "x" } }',
+      '# @end',
+      '',
+      "@header = 'Bearer {{@auth.token()}}'",
+      '',
+      'GET http://localhost/profile?token={{@auth.token()}}',
+    ].join('\n'))
+    expect(scripted.errors).toEqual([])
+    const context = createHttpFileVariableContext({
+      parsed: scripted,
+      responses: {},
+      data: null,
+      activeEnvironmentId: null,
+      collectionId: null,
+    })
+    expect(context.describe('@auth.token()')).toMatchObject({ scope: 'script', value: null, error: null, unresolved: [] })
+    expect(context.describe('header')).toMatchObject({ scope: 'file', value: 'Bearer {{@auth.token()}}', unresolved: [] })
+
+    const unknown = parseHttpFile('GET http://localhost?x={{@nope.value()}}')
+    const unknownContext = createHttpFileVariableContext({
+      parsed: unknown,
+      responses: {},
+      data: null,
+      activeEnvironmentId: null,
+      collectionId: null,
+    })
+    expect(unknownContext.describe('@nope.value()').error).toContain('未定义')
   })
 })

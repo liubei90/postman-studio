@@ -5,7 +5,7 @@
 ## 组成
 
 - `apps/web`:React 19 + Vite 客户端,只做操作与展示,经 HTTP 调用 `apps/api`。
-- `apps/api`:Node HTTP Host,路由 → 服务 → 仓储(`node:sqlite`);执行请求、脚本、Cookie、导入导出与集合运行;`HttpFileService` 复用 `HttpService`,`AcpService`/`McpService` 提供 ACP 助手与工作区工具。
+- `apps/api`:Node HTTP Host,路由 → 服务 → 仓储(`node:sqlite`);执行请求、脚本、Cookie、导入导出与集合运行;`HttpFileService` 复用 `HttpService` 并由 `http-file-scripts` 求值内联 JS 模块,`AcpService`/`McpService` 提供 ACP 助手与工作区工具。
 - `packages/shared`:Zod 契约、品牌 ID、`AppError`、默认值与 HTTP 助手。
 
 ## 分层

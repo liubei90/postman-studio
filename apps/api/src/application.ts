@@ -18,6 +18,7 @@ import {
 } from '@postman-studio/shared'
 import type { HostConfig } from './config.js'
 import { openDatabase } from './db/database.js'
+import { migrateLegacyHttpFileCollections } from './db/legacy-http-file-migration.js'
 import { CollectionRepository } from './repositories/collection-repository.js'
 import { CookieRepository } from './repositories/cookie-repository.js'
 import { EnvironmentRepository } from './repositories/environment-repository.js'
@@ -75,6 +76,7 @@ export interface Application {
  */
 export function createApplication(config: HostConfig): Application {
   const db = openDatabase(config.dbPath)
+  migrateLegacyHttpFileCollections(db)
   const repos: AppRepositories = {
     workspaces: new WorkspaceRepository(db),
     collections: new CollectionRepository(db),
@@ -93,7 +95,7 @@ export function createApplication(config: HostConfig): Application {
     history: repos.history,
     cookies: repos.cookies,
   })
-  const httpFileService = new HttpFileService(repos.collections, httpService)
+  const httpFileService = new HttpFileService(repos.collections, httpService, config)
   const transferService = new TransferService(collectionService, repos.collections, environmentService, repos.environments)
   const codegenService = new CodegenService(httpService)
   const runnerService = new RunnerService(repos.collections, httpService)

@@ -88,10 +88,10 @@ export function isValidResponseName(name: string): boolean {
  */
 export function parseHttpFileResponseReference(expression: string): ParsedHttpFileResponseReference {
   const raw = expression.trim()
-  if (!raw.startsWith('#')) return { reference: null, error: 'Response reference must start with #.' }
+  if (!raw.startsWith('#')) return { reference: null, error: '响应引用必须以 # 开头。' }
   let index = 1
   if (index >= raw.length || !/[A-Za-z_]/u.test(raw.charAt(index))) {
-    return { reference: null, error: 'Response reference "' + raw + '" must start with # followed by a response name (letter or underscore).' }
+    return { reference: null, error: '响应引用 "' + raw + '" 必须以 # 开头，后跟响应名称（字母或下划线）。' }
   }
   const nameStart = index
   index += 1
@@ -105,14 +105,14 @@ export function parseHttpFileResponseReference(expression: string): ParsedHttpFi
       const propertyStart = index
       while (index < raw.length && /[A-Za-z0-9_$-]/u.test(raw.charAt(index))) index += 1
       if (index === propertyStart) {
-        return { reference: null, error: 'Response reference "' + raw + '" has an empty property name after ".".' }
+        return { reference: null, error: '响应引用 "' + raw + '" 在 "." 后缺少属性名。' }
       }
       path.push({ kind: 'key', key: raw.slice(propertyStart, index) })
       continue
     }
     if (char === '[') {
       index += 1
-      if (index >= raw.length) return { reference: null, error: 'Response reference "' + raw + '" is missing "]".' }
+      if (index >= raw.length) return { reference: null, error: '响应引用 "' + raw + '" 缺少 "]"。' }
       const next = raw.charAt(index)
       if (next === '"' || next === "'") {
         const quote = next
@@ -140,9 +140,9 @@ export function parseHttpFileResponseReference(expression: string): ParsedHttpFi
           key += keyChar
           index += 1
         }
-        if (!closed) return { reference: null, error: 'Response reference "' + raw + '" has an unterminated quoted key.' }
+        if (!closed) return { reference: null, error: '响应引用 "' + raw + '" 的带引号键未闭合。' }
         if (index >= raw.length || raw.charAt(index) !== ']') {
-          return { reference: null, error: 'Response reference "' + raw + '" is missing "]" after the quoted key.' }
+          return { reference: null, error: '响应引用 "' + raw + '" 的带引号键后缺少 "]"。' }
         }
         index += 1
         path.push({ kind: 'key', key })
@@ -152,20 +152,20 @@ export function parseHttpFileResponseReference(expression: string): ParsedHttpFi
         const start = index
         while (index < raw.length && /[0-9]/u.test(raw.charAt(index))) index += 1
         if (index >= raw.length || raw.charAt(index) !== ']') {
-          return { reference: null, error: 'Response reference "' + raw + '" has an invalid array index; expected digits followed by "]".' }
+          return { reference: null, error: '响应引用 "' + raw + '" 的数组下标无效，应为数字后跟 "]"。' }
         }
         const parsedIndex = Number(raw.slice(start, index))
         if (!Number.isSafeInteger(parsedIndex)) {
-          return { reference: null, error: 'Response reference "' + raw + '" has an out-of-range array index.' }
+          return { reference: null, error: '响应引用 "' + raw + '" 的数组下标超出范围。' }
         }
         index += 1
         path.push({ kind: 'index', index: parsedIndex })
         continue
       }
-      return { reference: null, error: 'Response reference "' + raw + '" has an invalid bracket segment; use [0] or ["key"].' }
+      return { reference: null, error: '响应引用 "' + raw + '" 包含无效的括号片段，请使用 [0] 或 ["key"]。' }
     }
     const shown = char === ' ' ? 'space' : char
-    return { reference: null, error: 'Response reference "' + raw + '" contains unexpected "' + shown + '".' }
+    return { reference: null, error: '响应引用 "' + raw + '" 包含意外字符 "' + shown + '"。' }
   }
   return { reference: { name, path, expression: raw }, error: null }
 }
@@ -178,9 +178,10 @@ export function parseHttpFileResponseReference(expression: string): ParsedHttpFi
  * @returns Parsed value details.
  */
 export function parseHttpFileVariableValue(rawValue: string, line: number, errors: HttpFileError[]): ParsedHttpFileVariableValue {
-  const trimmed = rawValue.trim()
+  const withoutComment = stripTrailingComment(rawValue)
+  const trimmed = withoutComment.trim()
   if (!trimmed.startsWith('#')) {
-    return { value: stripQuotes(rawValue), isResponse: false, responseRef: null }
+    return { value: stripQuotes(withoutComment), isResponse: false, responseRef: null }
   }
   const parsed = parseHttpFileResponseReference(trimmed)
   if (parsed.error !== null) {
@@ -188,6 +189,41 @@ export function parseHttpFileVariableValue(rawValue: string, line: number, error
     return { value: trimmed, isResponse: true, responseRef: null }
   }
   return { value: trimmed, isResponse: true, responseRef: parsed.reference }
+}
+
+/**
+ * Remove a trailing `//` or `#` comment outside quotes. The marker must be preceded by
+ * whitespace so protocol prefixes, URL fragments and response references stay intact.
+ */
+function stripTrailingComment(rawValue: string): string {
+  let quote: "'" | '"' | null = null
+  let afterQuotedValue = false
+  for (let index = 0; index < rawValue.length; index += 1) {
+    const char = rawValue.charAt(index)
+    if (quote !== null) {
+      if (char === '\\') {
+        index += 1
+        continue
+      }
+      if (char === quote) {
+        quote = null
+        afterQuotedValue = true
+      }
+      continue
+    }
+    if (char === "'" || char === '"') {
+      quote = char
+      afterQuotedValue = false
+      continue
+    }
+    if (/\s/u.test(char)) continue
+    const isComment = char === '#' || (char === '/' && rawValue.charAt(index + 1) === '/')
+    if (index > 0 && isComment && (afterQuotedValue || /\s/u.test(rawValue.charAt(index - 1)))) {
+      return rawValue.slice(0, index).trimEnd()
+    }
+    afterQuotedValue = false
+  }
+  return rawValue
 }
 
 /** Strip surrounding single or double quotes from a static variable value. */
@@ -213,7 +249,7 @@ function stripQuotes(value: string): string {
 export function findHttpFileResponseTarget(requests: readonly HttpFileRequest[], name: string): HttpFileResponseTarget {
   const explicit = requests.filter(request => request.responseName === name)
   if (explicit.length > 1) {
-    return { kind: 'duplicate', message: 'Response "' + name + '" is defined more than once; response names must be unique.' }
+    return { kind: 'duplicate', message: '响应名称 "' + name + '" 被定义了多次，响应名称必须唯一。' }
   }
   const matched = explicit[0]
   if (matched !== undefined) return { kind: 'ok', request: matched }
@@ -222,13 +258,11 @@ export function findHttpFileResponseTarget(requests: readonly HttpFileRequest[],
     const number = Number(ordinal[1])
     const target = Number.isSafeInteger(number) ? requests[number - 1] : undefined
     if (target !== undefined) return { kind: 'ok', request: target }
-    let suffix = 's'
-    if (requests.length === 1) suffix = ''
-    return { kind: 'missing', message: 'Response "' + name + '" is not defined; the file has ' + String(requests.length) + ' request' + suffix + '.' }
+    return { kind: 'missing', message: '未定义响应 "' + name + '"；文件中共有 ' + String(requests.length) + ' 个请求。' }
   }
   return {
     kind: 'missing',
-    message: 'Response "' + name + '" is not defined. Add "# @name ' + name + '" above the request that captures it.',
+    message: '未定义响应 "' + name + '"，请在捕获它的请求上方添加 "# @name ' + name + '"。',
   }
 }
 
@@ -254,21 +288,21 @@ function readResponsePath(
       if (current === null || typeof current !== 'object') {
         return {
           value: null,
-          error: { kind: 'invalid-path', message: 'Cannot read "' + segment.key + '" from ' + location + ': parent is not an object.' },
+          error: { kind: 'invalid-path', message: '无法从 ' + location + ' 读取 "' + segment.key + '"：父级不是对象。' },
         }
       }
       if (Array.isArray(current)) {
         if (!/^(0|[1-9][0-9]*)$/u.test(segment.key)) {
           return {
             value: null,
-            error: { kind: 'missing-path', message: 'Property "' + segment.key + '" was not found in response path ' + reference.expression + '.' },
+            error: { kind: 'missing-path', message: '响应路径 ' + reference.expression + ' 中未找到属性 "' + segment.key + '"。' },
           }
         }
         const index = Number(segment.key)
         if (!Number.isSafeInteger(index) || index >= current.length) {
           return {
             value: null,
-            error: { kind: 'missing-path', message: 'Index [' + String(index) + '] is out of range in response path ' + reference.expression + '.' },
+            error: { kind: 'missing-path', message: '响应路径 ' + reference.expression + ' 中下标 [' + String(index) + '] 超出范围。' },
           }
         }
         current = current[index]
@@ -278,7 +312,7 @@ function readResponsePath(
       if (!Object.prototype.hasOwnProperty.call(current, segment.key)) {
         return {
           value: null,
-          error: { kind: 'missing-path', message: 'Property "' + segment.key + '" was not found in response path ' + reference.expression + '.' },
+          error: { kind: 'missing-path', message: '响应路径 ' + reference.expression + ' 中未找到属性 "' + segment.key + '"。' },
         }
       }
       current = (current as Record<string, unknown>)[segment.key]
@@ -288,13 +322,13 @@ function readResponsePath(
     if (!Array.isArray(current)) {
       return {
         value: null,
-        error: { kind: 'invalid-path', message: 'Cannot use index [' + String(segment.index) + '] in ' + location + ': parent is not an array.' },
+        error: { kind: 'invalid-path', message: '无法在 ' + location + ' 中使用下标 [' + String(segment.index) + ']：父级不是数组。' },
       }
     }
     if (segment.index >= current.length) {
       return {
         value: null,
-        error: { kind: 'missing-path', message: 'Index [' + String(segment.index) + '] is out of range in response path ' + reference.expression + '.' },
+        error: { kind: 'missing-path', message: '响应路径 ' + reference.expression + ' 中下标 [' + String(segment.index) + '] 超出范围。' },
       }
     }
     current = current[segment.index]
@@ -313,10 +347,10 @@ function responseValueString(value: unknown, expression: string): { value: strin
       return { value: JSON.stringify(value), error: null }
     }
     catch (_serializeError) {
-      return { value: '', error: 'Cannot serialize value from response path ' + expression + '.' }
+      return { value: '', error: '无法序列化响应路径 ' + expression + ' 的值。' }
     }
   }
-  return { value: '', error: 'Cannot use value from response path ' + expression + '.' }
+  return { value: '', error: '无法使用响应路径 ' + expression + ' 的值。' }
 }
 
 /**
@@ -345,7 +379,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'invalid-reference',
-        message: 'Invalid response reference "' + variable.value + '" for variable @' + variable.name + '.',
+        message: '变量 @' + variable.name + ' 的响应引用 "' + variable.value + '" 无效。',
       })
       continue
     }
@@ -365,7 +399,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'missing-response',
-        message: 'Response "' + reference.name + '" has not been captured yet. Run request ' + String(target.request.index + 1) + ' first.',
+        message: '尚未捕获响应 "' + reference.name + '"。请先运行请求 ' + String(target.request.index + 1) + '。',
       })
       continue
     }
@@ -374,7 +408,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'stale-response',
-        message: 'Response "' + reference.name + '" is stale because its request definition changed. Run request ' + String(target.request.index + 1) + ' again.',
+        message: '响应 "' + reference.name + '" 已过期，因为其请求定义已变化。请重新运行请求 ' + String(target.request.index + 1) + '。',
       })
       continue
     }
@@ -383,7 +417,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'response-error',
-        message: 'Response "' + reference.name + '" failed: ' + capture.error,
+        message: '响应 "' + reference.name + '" 失败：' + capture.error,
       })
       continue
     }
@@ -396,7 +430,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'binary-response',
-        message: 'Response "' + reference.name + '" body is binary and cannot be read as JSON.',
+        message: '响应 "' + reference.name + '" 的响应体为二进制，无法作为 JSON 读取。',
       })
       continue
     }
@@ -409,7 +443,7 @@ export function resolveHttpFileVariables(
         name: variable.name,
         line: variable.line,
         kind: 'invalid-json',
-        message: 'Response "' + reference.name + '" body is not valid JSON; cannot resolve "' + reference.expression + '".',
+        message: '响应 "' + reference.name + '" 的响应体不是有效的 JSON，无法解析 "' + reference.expression + '"。',
       })
       continue
     }

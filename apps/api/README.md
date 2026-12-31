@@ -11,6 +11,8 @@
 - `src/repositories/`:基于 `node:sqlite` 的 SQL 访问,JSON 列在读取时经 Zod 校验。
 - `src/db/`:连接打开、事务助手与只向前执行的迁移运行器;迁移文件位于 `migrations/`。
 
+- HTTP 文件是 `requests.kind='http'` 的请求,归属于 `collection_id`/`folder_id`;启动时 `migrateLegacyHttpFileCollections` 把旧 `collections.kind='http'` 集合转为同名 folder 集合并插入 id 等于旧集合 id 的 HTTP 文件请求。
+
 ## 运行
 
 `pnpm run build:artifacts` 编译后,`pnpm start` 启动 `lib/index.js`。环境变量见仓库根 [README](../../README.md) 与下方 ACP 配置表。
@@ -18,12 +20,41 @@
 ## 端点分组
 
 - `/api/state`、`/api/settings`、`/api/workspaces/*`:快照、设置、工作区与 UI 状态。
-- `/api/collections/*`、`/api/folders/*`、`/api/requests/*`:集合树与请求 CRUD/复制/导出。
+- `/api/collections/*`、`/api/folders/*`、`/api/requests/*`:集合树与请求/HTTP 文件 CRUD、复制、导出,以及 `POST /api/requests/:id/move` 跨集合/文件夹移动与排序。
 - `/api/environments/*`、`/api/import/*`、`/api/curl/import`:环境、Postman JSON 与 cURL 导入导出。
 - `/api/http/send`、`/api/http-file/send`、`/api/codegen`、`/api/runner/run`:请求执行、HTTP 文件请求执行、代码生成与集合运行。
 - `/api/history/*`、`/api/cookies/*`:历史与 Cookie 罐。
 - `/api/acp/state`、`/api/acp/connect`、`/api/acp/config`、`/api/acp/send`、`/api/acp/cancel`、`/api/acp/reset`:读取 ACP 对话状态、预先建立 session 加载模型选项、修改模型或推理强度、提交 prompt、取消当前 turn 与清空工作区对话/ACP session。
 - `/mcp`:Streamable HTTP MCP 端点;URL 携带进程随机 token 与 `workspaceId`,由 ACP session 挂载给 Agent,不由浏览器直接调用。
+
+## HTTP 文件脚本
+
+在 HTTP 文件请求的 `content` 里用 `# @script <name>` 与 `# @end` 定义一个同步 JavaScript 模块,模块通过 `module.exports` 导出函数或值,在 URL、Header、Body 或静态文件变量里用 `{{@module.expression}}` 实时求值:
+
+```http
+@baseUrl = 'http://localhost:8080'
+
+# @script auth
+const crypto = require('node:crypto')
+module.exports = {
+  sign(text) {
+    return md5(variables.secret + text)
+  },
+}
+# @end
+
+POST {{baseUrl}}/api/example
+X-Sign: {{@auth.sign('payload')}}
+
+{
+  "token": "{{@auth.sign('payload')}}"
+}
+```
+
+- 求值在 Host 的 `http-file-scripts` 中进行:每次发送新建求值器与模块上下文,同一请求内相同表达式只求值一次并复用结果。
+- 脚本可用标准 JS、`require('node:crypto' | 'node:buffer' | 'node:url' | 'node:querystring')`、`Buffer`、`URL`、`URLSearchParams`、`atob`/`btoa`、`window.atob`/`window.btoa`、`md5()`、`sha256()`、`timeFormat()`(支持 `YYYY`/`YY`/`MM`/`M`/`DD`/`D`/`HH`/`H`/`hh`/`h`/`mm`/`m`/`ss`/`s`/`SSS`/`SS`/`S`/`A`/`a`)、只读 `variables`(文件/环境/集合/全局值的合并快照,文件变量优先,不含 `$` 动态变量)与 `request.body`(本次实际发送的请求体文本,已完成脚本与变量替换并保留原有缩进换行,末尾按解析器裁掉空白;在请求体自身的脚本中读取它会报循环引用)。
+- 表达式返回字符串原样插入,数字/布尔/`bigint` 转字符串,对象/数组 `JSON.stringify`;返回 `undefined`/`null`/函数或 Promise 时报错;脚本必须同步执行,受 `POSTMAN_STUDIO_SCRIPT_TIMEOUT_MS` 限制。
+- 脚本模块随 HTTP 文件请求的 `content` 保存、复制与导出,不读取本地 `.js` 文件;未定义模块、语法/运行时错误或不可插入的返回值在发送前返回 `400 BAD_REQUEST` 与带行号的诊断,超时返回 `408 SCRIPT_TIMEOUT`,请求不会发出;脚本源码纳入响应缓存指纹。
 
 ## ACP 与 MCP
 
@@ -52,6 +83,8 @@
 
 - 请求校验失败返回 `400 BAD_REQUEST`;缺失实体返回 `404 NOT_FOUND`;错误方法返回 `405 METHOD_NOT_ALLOWED`。
 - 发送请求时的 DNS、TLS、超时、无效 URL、未解析脚本错误等作为 `HttpResponseData.error` 返回在正常信封内,并写入历史。
-- HTTP 文件响应变量(`@token = #res1.data.token`)在 Host 解析:每次发送后按 `# @name` 或 1-based `resN` 缓存最新响应体并记录请求指纹;后续请求发送前解析静态与响应变量,缺失/过期/JSON 或路径错误返回 `400 BAD_REQUEST` 且不发送该请求。缓存仅在 Host 内存,重启或更换 collection 内容需重新运行上游请求。
+- 全局设置 `strictSSL`(设置弹窗的「校验 HTTPS 证书」,默认开启)关闭后,所有请求与 `pm.sendRequest` 都跳过 HTTPS 证书校验;HTTP 文件请求可用 `# @strictSSL false`(置于请求行前)在全局开启时进一步关闭该请求的校验,该指令仅作用于紧接着的请求。
+- HTTP 文件脚本表达式(`{{@module.expression}}`)在发送前由 `http-file-scripts` 在 `node:vm` 中求值;未定义模块、语法/运行时错误或不可插入的返回值返回 `400 BAD_REQUEST`,执行超时返回 `408 SCRIPT_TIMEOUT`,均不发送请求。
+- HTTP 文件响应变量(`@token = #res1.data.token`)在 Host 解析:每次发送后按 `# @name` 或 1-based `resN` 缓存最新响应体并记录请求指纹;后续请求发送前解析静态与响应变量,缺失/过期/JSON 或路径错误返回 `400 BAD_REQUEST` 且不发送该请求。缓存仅在 Host 内存,重启或更换 HTTP 文件内容需重新运行上游请求。
 - 所有响应为 `ApiEnvelope<T>`;内部错误只记录到 Host 日志,不向客户端暴露堆栈或 SQL。
 - `/mcp` 缺少或提供错误 token 时返回 `401` JSON-RPC 错误,未知工作区返回 `404`;MCP 工具内部业务失败以 `isError` 文本返回而不修改 Host 路由语义。

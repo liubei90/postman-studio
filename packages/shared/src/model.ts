@@ -175,7 +175,7 @@ export type RequestSettings = z.infer<typeof requestSettingsSchema>
 
 /** Complete editable definition of one HTTP request. */
 export const requestDefinitionSchema = z.object({
-  name: z.string().trim().min(1).max(200).default('Untitled Request'),
+  name: z.string().trim().min(1).max(200).default('未命名请求'),
   description: z.string().default(''),
   method: z
     .string()
@@ -232,17 +232,12 @@ export interface Workspace {
   updatedAt: string
 }
 
-/** A collection is either a folder tree or a text-based HTTP file. */
-export type CollectionKind = 'folder' | 'http'
-
-/** A collection groups folders, requests, collection variables and scripts, or stores HTTP file text. */
+/** A collection groups folders, requests, collection variables and scripts. */
 export interface Collection {
   id: CollectionId
   workspaceId: WorkspaceId
   name: string
   description: string
-  kind: CollectionKind
-  content: string
   auth: AuthConfig
   variables: VariableRow[]
   scripts: RequestScripts
@@ -263,9 +258,14 @@ export interface Folder {
   updatedAt: string
 }
 
-/** A saved request with collection placement. */
+/** A saved item in the collection tree: a regular HTTP request or a text-based HTTP file. */
+export type RequestKind = 'request' | 'http'
+
+/** A saved request with collection placement; HTTP files use kind='http' and store their text in content. */
 export interface SavedRequest extends RequestDefinition {
   id: RequestId
+  kind: RequestKind
+  content: string
   collectionId: CollectionId
   folderId: FolderId | null
   sortOrder: number
@@ -417,11 +417,12 @@ export interface HistoryRecord extends HistorySummary {
 /** Application-wide preferences stored by the host. */
 export const appSettingsSchema = z.object({
   theme: z.enum(THEMES).default('light'),
-  language: z.enum(LANGUAGES).default('en'),
+  language: z.enum(LANGUAGES).default('zh-CN'),
   editorFontSize: z.number().int().min(10).max(24).default(12),
   editorWordWrap: z.boolean().default(true),
   defaultTimeoutMs: z.number().int().min(0).max(600000).default(30000),
   maxResponseBytes: z.number().int().min(1024).max(100 * 1024 * 1024).default(20 * 1024 * 1024),
+  strictSSL: z.boolean().default(true),
   proxyUrl: z.string().default(''),
 })
 
@@ -448,11 +449,13 @@ export interface ViewTabState {
   environmentId: EnvironmentId | null
 }
 
-/** Tab holding an editable HTTP-file collection. */
+/** Tab holding an editable HTTP-file request. */
 export interface HttpFileTabState {
   id: string
   kind: 'httpFile'
   title: string
+  /** Saved HTTP-file request id; null only for tabs created before HTTP files became requests. */
+  requestId: RequestId | null
   collectionId: CollectionId
   draft: string
   dirty: boolean

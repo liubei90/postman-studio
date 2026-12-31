@@ -7,14 +7,14 @@ Postman Studio 是本地优先的 Postman 风格 API 客户端:前端负责操�
 
 ## 功能
 
-- **界面布局**:无顶部栏;workspace 切换在左侧面板顶部,搜索/主题/设置/Cookie 在图标栏,侧栏可折叠并持久化。
-- **集合与请求**:工作区、文件夹集合与 HTTP 文件集合、嵌套文件夹、请求增删改查/复制/重命名;标签页、草稿与布局刷新后恢复;支持 Postman v2.1 导入导出与 cURL 导入/Copy as cURL。
-- **HTTP 文件集合**:`.http` 支持变量/响应变量 `@token = #res1.data.token`(`resN`/`# @name`)、`###`、注释、头与体;CodeMirror 编辑/着色/保存,悬浮看变量值,Run 内联响应与原始报文,长响应可折叠/Preview。
+- **界面布局**:无顶部栏;workspace 切换在左侧面板顶部,搜索/主题/设置/Cookie 在图标栏,侧栏可折叠。
+- **集合与请求**:工作区、集合、嵌套文件夹、请求与 HTTP 文件;增删改查/复制/重命名;集合树可拖拽排序与跨集合移动;标签页、草稿与布局刷新后恢复;支持 Postman v2.1 导入导出与 cURL 导入/Copy as cURL。
+- **HTTP 文件**:`.http` 支持变量/响应变量 `@token = #res1.data.token`(`resN`/`# @name`)、内联 `# @script` JS 模块与 `{{@module.expr}}` 实时计算([说明](apps/api/README.md#http-文件脚本))、`###`、注释、头与体;CodeMirror 编辑保存,悬浮看变量值,Run 内联响应,长响应可折叠/Preview。
 - **ACP 助手**:经 DSH ACP、`/mcp` 或 stdio 操作当前工作区,可选模型与推理;见 [配置](apps/api/README.md)。
-- **Weststar 桌面壳**:Windows 单文件 exe 打包 Weststar `--app`、Node Host 与前端;构建与用法见 [desktop/weststar](desktop/weststar/README.md)。
-- **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 访问令牌)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
+- **Weststar 桌面壳**:Windows 单文件 exe 打包 Weststar `--app`、Host 与前端;见 [desktop/weststar](desktop/weststar/README.md)。
+- **请求配置**:15 种 HTTP 方法、Query Params(含 Bulk Edit)、Path Variables、Headers、Authorization(No Auth、Inherit、Bearer Token、Basic Auth、API Key、OAuth 2.0 Token)、Body(none、raw、form-data、x-www-form-urlencoded、binary、GraphQL)、每请求重定向/SSL/Cookie/超时设置。
 - **变量与脚本**:全局、集合、环境、Local/iterationData 优先级解析与 `{{$guid}}` 等动态变量;请求与集合级 Pre-request / Tests 脚本,提供 `pm.environment`、`pm.globals`、`pm.collectionVariables`、`pm.variables`、`pm.iterationData`、`pm.request`、`pm.response`、`pm.test`、`pm.expect`(Chai)、`pm.sendRequest`、`pm.execution.setNextRequest` 与 console 捕获。
-- **Response 与原始报文**:状态/耗时/大小、Pretty/Raw/Preview、JSON 着色、Headers、Cookies、Test Results、重定向与截断提示;发送前可预览请求报文,发送后 Raw Request/Raw Response 展示实际行/头/体并可复制,二进制按 base64 展示。
+- **Response 与原始报文**:状态/耗时/大小、Pretty/Raw/Preview、Headers、Cookies、Test Results、重定向与截断提示;发送后 Raw Request/Raw Response 展示实际行/头/体并可复制,二进制按 base64 展示。
 - **环境与历史**:环境/Globals 变量表(Initial/Current、Secret、启用开关)、激活环境切换;请求历史搜索、重放与删除。
 - **其他工具**:Collection Runner(迭代、延迟、数据文件、停止策略、下一请求与汇总)、Cookie 管理器、代码生成(14 种语言)、全局搜索、主题、设置与清理。
 
@@ -76,5 +76,5 @@ pnpm run check:all     # 以上门禁的聚合
 - 账号、登录、团队与权限按需求不实现;所有数据留在本机,无云同步。
 - 主机执行 HTTP/HTTPS;WebSocket、gRPC、GraphQL Schema Introspection 与 Mock Server 尚未提供。
 - Authorization 的 Digest、Hawk、AWS Signature、NTLM、EdgeGrid、ASAP、OAuth 1.0 保留枚举但未实现签名流程;OAuth 2.0 目前使用手填/变量访问令牌,不做登录授权码换取。
-- HTTP 文件集合暂不支持脚本块、文件引用与 GraphQL;响应变量需先运行上游请求(捕获在内存,重启后重跑)。
-- 界面文案以英文为主,通过 i18n 字典集中管理。
+- HTTP 文件支持内联同步 JS 模块,不支持 IntelliJ 风格 pre-request 脚本块、文件引用与 GraphQL;响应变量需先运行上游请求(捕获在内存,重启后重跑)。
+- 界面文案统一为中文,通过 i18n 字典集中管理。

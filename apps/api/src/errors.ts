@@ -45,7 +45,7 @@ export class ScriptTimeoutError extends AppError {
   override readonly name = 'ScriptTimeoutError'
 
   constructor(timeoutMs: number) {
-    super('SCRIPT_TIMEOUT', `Script exceeded the ${String(timeoutMs)} ms execution budget`, 408)
+    super('SCRIPT_TIMEOUT', `脚本执行超过了 ${String(timeoutMs)} 毫秒的时限`, 408)
   }
 }
 

@@ -149,5 +149,5 @@ export async function fileToBase64(file: File): Promise<string> {
  */
 export function safeFileStem(name: string): string {
   const cleaned = name.trim().replace(/[^A-Za-z0-9._-]+/gu, '_').replace(/^_+|_+$/gu, '')
-  return cleaned === '' ? 'response' : cleaned
+  return cleaned === '' ? '响应' : cleaned
 }

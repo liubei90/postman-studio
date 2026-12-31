@@ -29,7 +29,7 @@ export function TabsBar({ onToggleSidebar }: TabsBarProps): ReactNode {
       >
         <Menu size={18} />
       </button>
-      <div className="pm-tabs-scroll" role="tablist" aria-label="Open tabs">
+      <div className="pm-tabs-scroll" role="tablist" aria-label={t('tabs.openTabs')}>
         {ui.tabs.map((tab) => {
           const active = tab.id === ui.activeTabId
           return (

@@ -35,7 +35,7 @@ import {
 } from '@postman-studio/shared'
 import { api, errorMessage } from '../api/client'
 import { t } from '../i18n'
-import { cloneDefinition, definitionFromSaved, localErrorResponse } from '../utils/request'
+import { cloneDefinition, definitionFromSaved, findHttpFileRequest, localErrorResponse } from '../utils/request'
 
 /** Server-owned snapshot data, excluding locally managed UI state. */
 export type AppData = Omit<AppSnapshot, 'ui'>
@@ -122,6 +122,24 @@ function toData(snapshot: AppSnapshot): AppData {
   }
 }
 
+/** Fill missing requestId/collectionId on legacy HTTP-file tabs from the current snapshot. */
+function normalizeHttpFileTabs(ui: WorkspaceUiState, data: AppData): WorkspaceUiState {
+  let changed = false
+  const tabs: WorkspaceTab[] = []
+  for (const tab of ui.tabs) {
+    if (tab.kind === 'httpFile' && tab.requestId === null) {
+      const request = findHttpFileRequest(tab, data.requests)
+      if (request !== undefined) {
+        tabs.push({ ...tab, requestId: request.id, collectionId: request.collectionId, title: request.name })
+        changed = true
+        continue
+      }
+    }
+    tabs.push(tab)
+  }
+  return changed ? { ...ui, tabs } : ui
+}
+
 /** Return a shallow copy without one key. */
 function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next: Record<string, T> = {}
@@ -194,10 +212,11 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         const snapshot = await api.get<AppSnapshot>('/api/state')
         if (state.cancelled) return
         const nextData = toData(snapshot)
+        const nextUi = normalizeHttpFileTabs(snapshot.ui, nextData)
         dataRef.current = nextData
-        uiRef.current = snapshot.ui
+        uiRef.current = nextUi
         setData(nextData)
-        setUiState(snapshot.ui)
+        setUiState(nextUi)
         setLoading(false)
       }
       catch (error) {
@@ -306,6 +325,27 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const openRequest = useCallback((requestId: RequestId): void => {
     const request = dataRef.current?.requests.find(candidate => candidate.id === requestId)
     if (request === undefined) return
+    if (request.kind === 'http') {
+      const existingHttpFile = uiRef.current.tabs.find(tab => (
+        tab.kind === 'httpFile'
+        && (tab.requestId === request.id || (tab.requestId === null && String(tab.collectionId) === String(request.id)))
+      ))
+      if (existingHttpFile !== undefined) {
+        applyUi(previous => ({ ...previous, activeTabId: existingHttpFile.id }))
+        return
+      }
+      const httpTab: HttpFileTabState = {
+        id: newId(),
+        kind: 'httpFile',
+        title: request.name,
+        requestId: request.id,
+        collectionId: request.collectionId,
+        draft: request.content,
+        dirty: false,
+      }
+      applyUi(previous => ({ ...previous, tabs: [...previous.tabs, httpTab], activeTabId: httpTab.id }))
+      return
+    }
     const existing = uiRef.current.tabs.find(tab => tab.kind === 'request' && tab.requestId === requestId)
     if (existing !== undefined) {
       applyUi(previous => ({ ...previous, activeTabId: existing.id }))
@@ -328,22 +368,10 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     const collection = dataRef.current?.collections.find(candidate => candidate.id === collectionId)
     if (collection === undefined) return
     const existing = uiRef.current.tabs.find(tab => (
-      (tab.kind === 'collection' || tab.kind === 'httpFile') && tab.collectionId === collectionId
+      tab.kind === 'collection' && tab.collectionId === collectionId
     ))
     if (existing !== undefined) {
       applyUi(previous => ({ ...previous, activeTabId: existing.id }))
-      return
-    }
-    if (collection.kind === 'http') {
-      const tab: HttpFileTabState = {
-        id: newId(),
-        kind: 'httpFile',
-        title: collection.name,
-        collectionId: collection.id,
-        draft: collection.content,
-        dirty: false,
-      }
-      applyUi(previous => ({ ...previous, tabs: [...previous.tabs, tab], activeTabId: tab.id }))
       return
     }
     const tab: ViewTabState = {
@@ -528,12 +556,20 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     const tab = uiRef.current.tabs.find(candidate => candidate.id === tabId)
     if (tab === undefined || tab.kind !== 'httpFile') return false
     try {
-      await api.patch('/api/collections/' + tab.collectionId, { content: tab.draft })
+      const request = dataRef.current === null ? undefined : findHttpFileRequest(tab, dataRef.current.requests)
+      if (request === undefined) {
+        toast(t('toast.actionFailed'), 'error')
+        return false
+      }
+      await api.patch('/api/requests/' + request.id, {
+        definition: definitionFromSaved(request),
+        content: tab.draft,
+      })
       applyUi(previous => ({
         ...previous,
         tabs: previous.tabs.map(candidate => (
           candidate.id === tabId && candidate.kind === 'httpFile'
-            ? { ...candidate, dirty: false }
+            ? { ...candidate, dirty: false, requestId: request.id, collectionId: request.collectionId, title: request.name }
             : candidate
         )),
       }))
@@ -612,11 +648,12 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
       await api.post(`/api/workspaces/${workspaceId}/activate`)
       const snapshot = await api.get<AppSnapshot>('/api/state')
       const nextData = toData(snapshot)
+      const nextUi = normalizeHttpFileTabs(snapshot.ui, nextData)
       dataRef.current = nextData
-      uiRef.current = snapshot.ui
+      uiRef.current = nextUi
       sendingRef.current.clear()
       setData(nextData)
-      setUiState(snapshot.ui)
+      setUiState(nextUi)
       setResponses({})
       setHttpFileResponses({})
       setSending({})

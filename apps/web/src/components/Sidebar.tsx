@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
   Cookie,
-  FileCode2,
   FolderTree,
   Globe2,
   History,
@@ -16,7 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { HTTP_FILE_TEMPLATE, newId } from '@postman-studio/shared'
+import { newId } from '@postman-studio/shared'
 import { api } from '../api/client'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
@@ -174,8 +173,8 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ onOpenImport, onOpenSettings, onOpenSearch }: SidebarProps): ReactNode {
-  const { data, ui, setUi, refresh, run, openEnvironment, openCollection } = useApp()
-  const [prompt, setPrompt] = useState<'collection' | 'httpCollection' | 'environment' | null>(null)
+  const { data, ui, setUi, refresh, run, openEnvironment } = useApp()
+  const [prompt, setPrompt] = useState<'collection' | 'environment' | null>(null)
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
 
   const view = ui.sidebarView
@@ -202,21 +201,6 @@ export function Sidebar({ onOpenImport, onOpenSettings, onOpenSearch }: SidebarP
       const created = await run(() => api.post<{ id: string }>('/api/collections', { workspaceId: ws, name: value, description: '' }), { refresh: true })
       return created !== undefined
     }
-    if (prompt === 'httpCollection') {
-      const created = await run(
-        () => api.post<import('@postman-studio/shared').Collection>('/api/collections', {
-          workspaceId: ws,
-          name: value,
-          description: '',
-          kind: 'http',
-          content: HTTP_FILE_TEMPLATE,
-        }),
-        { refresh: true },
-      )
-      if (created === undefined) return false
-      openCollection(created.id)
-      return true
-    }
     const created = await run(async () => {
       const environment = await api.post<import('@postman-studio/shared').Environment>('/api/environments', { workspaceId: ws, name: value, variables: [] })
       await refresh()
@@ -228,13 +212,9 @@ export function Sidebar({ onOpenImport, onOpenSettings, onOpenSearch }: SidebarP
   }
 
   let promptTitle = t('prompt.newCollection')
-  let promptPlaceholder = t('prompt.namePlaceholder')
+  const promptPlaceholder = t('prompt.namePlaceholder')
   if (prompt === 'environment') {
     promptTitle = t('prompt.newEnvironment')
-  }
-  else if (prompt === 'httpCollection') {
-    promptTitle = t('prompt.newHttpFile')
-    promptPlaceholder = t('prompt.httpFilePlaceholder')
   }
 
   return (
@@ -257,15 +237,6 @@ export function Sidebar({ onOpenImport, onOpenSettings, onOpenSearch }: SidebarP
           </button>
           {view === 'collections' && (
             <>
-              <button
-                type="button"
-                className="pm-icon-btn"
-                title={t('sidebar.newHttpFile')}
-                aria-label={t('sidebar.newHttpFile')}
-                onClick={() => { setPrompt('httpCollection') }}
-              >
-                <FileCode2 size={16} />
-              </button>
               <button
                 type="button"
                 className="pm-icon-btn"

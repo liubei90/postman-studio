@@ -173,6 +173,21 @@ export function SettingsModal({ onClose }: SettingsModalProps): ReactNode {
                 />
               </div>
             </div>
+            <div className="pm-setting-row">
+              <span className="pm-setting-label">
+                <span>{t('settings.strictSSL')}</span>
+                <small>{t('settings.strictSSLHint')}</small>
+              </span>
+              <div className="pm-setting-control">
+                <input
+                  type="checkbox"
+                  className="pm-checkbox"
+                  checked={draft.strictSSL}
+                  aria-label={t('settings.strictSSL')}
+                  onChange={(event) => { patch({ strictSSL: event.target.checked }) }}
+                />
+              </div>
+            </div>
           </div>
         </section>
 

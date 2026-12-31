@@ -59,7 +59,7 @@ describe('workspace, collection and request CRUD', () => {
     expect(renamed.folderId).toBe(childFolder.id)
 
     const duplicateCollection = await apiOk<Collection>(harness, 'POST', `/api/collections/${collection.id}/duplicate`)
-    expect(duplicateCollection.name).toBe('Payments Copy')
+    expect(duplicateCollection.name).toBe('Payments 副本')
     const duplicateState = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
     const duplicateRequests = duplicateState.requests.filter(item => item.collectionId === duplicateCollection.id)
     expect(duplicateRequests).toHaveLength(1)
@@ -99,5 +99,67 @@ describe('workspace, collection and request CRUD', () => {
     const deleteGlobals = await apiRaw(harness, 'DELETE', `/api/environments/${globals?.id ?? ''}`)
     expect(deleteGlobals.status).toBe(400)
     expect(deleteGlobals.envelope).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+  })
+
+  it('moves and reorders requests and HTTP files across collections and folders', async () => {
+    const state = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
+    const workspaceId = state.activeWorkspaceId
+    const collectionA = await apiOk<Collection>(harness, 'POST', '/api/collections', { workspaceId, name: 'A', description: '' })
+    const collectionB = await apiOk<Collection>(harness, 'POST', '/api/collections', { workspaceId, name: 'B', description: '' })
+    const folder = await apiOk<Folder>(harness, 'POST', '/api/folders', { collectionId: collectionB.id, name: 'F', parentFolderId: null, description: '' })
+    const first = await apiOk<SavedRequest>(harness, 'POST', '/api/requests', { collectionId: collectionA.id, name: 'First', method: 'GET', url: 'https://example.test/1' })
+    const second = await apiOk<SavedRequest>(harness, 'POST', '/api/requests', { collectionId: collectionA.id, name: 'Second', method: 'GET', url: 'https://example.test/2' })
+    const httpFile = await apiOk<SavedRequest>(harness, 'POST', '/api/requests', {
+      collectionId: collectionA.id,
+      name: 'file.http',
+      kind: 'http',
+      content: 'GET https://example.test/file',
+    })
+    const target = await apiOk<SavedRequest>(harness, 'POST', '/api/requests', {
+      collectionId: collectionB.id,
+      folderId: folder.id,
+      name: 'Target',
+      method: 'GET',
+      url: 'https://example.test/target',
+    })
+
+    await apiOk(harness, 'POST', `/api/requests/${second.id}/move`, {
+      collectionId: collectionA.id,
+      folderId: null,
+      beforeRequestId: first.id,
+    })
+    let snapshot = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
+    const rootA = snapshot.requests
+      .filter(request => request.collectionId === collectionA.id && request.folderId === null)
+      .sort((left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name))
+    expect(rootA.map(request => request.name)).toEqual(['Second', 'First', 'file.http'])
+
+    const movedFile = await apiOk<SavedRequest>(harness, 'POST', `/api/requests/${httpFile.id}/move`, {
+      collectionId: collectionB.id,
+      folderId: folder.id,
+      afterRequestId: target.id,
+    })
+    expect(movedFile.collectionId).toBe(collectionB.id)
+    expect(movedFile.folderId).toBe(folder.id)
+    expect(movedFile.kind).toBe('http')
+    expect(movedFile.content).toBe('GET https://example.test/file')
+    snapshot = await apiOk<AppSnapshot>(harness, 'GET', '/api/state')
+    const folderRequests = snapshot.requests
+      .filter(request => request.collectionId === collectionB.id && request.folderId === folder.id)
+      .sort((left, right) => left.sortOrder - right.sortOrder)
+    expect(folderRequests.map(request => request.name)).toEqual(['Target', 'file.http'])
+
+    const invalidFolder = await apiRaw(harness, 'POST', `/api/requests/${first.id}/move`, {
+      collectionId: collectionA.id,
+      folderId: folder.id,
+    })
+    expect(invalidFolder.status).toBe(400)
+    const invalidMove = await apiRaw(harness, 'POST', `/api/requests/${first.id}/move`, {
+      collectionId: collectionA.id,
+      folderId: null,
+      beforeRequestId: second.id,
+      afterRequestId: second.id,
+    })
+    expect(invalidMove.status).toBe(400)
   })
 })

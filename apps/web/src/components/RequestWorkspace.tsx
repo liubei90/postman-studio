@@ -261,7 +261,7 @@ export function RequestWorkspace({ tab, onOpenCookies }: RequestWorkspaceProps):
             data-dragging={dragging}
             role="separator"
             aria-orientation={ui.responseLayout === 'vertical' ? 'horizontal' : 'vertical'}
-            aria-label="Resize request and response panes"
+            aria-label={t('request.resizePanes')}
             onPointerDown={onSplitPointerDown}
             onPointerMove={onSplitPointerMove}
             onPointerUp={onSplitPointerUp}

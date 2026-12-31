@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { basicSetup } from 'codemirror'
+import { foldService } from '@codemirror/language'
 import { EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, hoverTooltip, type DecorationSet } from '@codemirror/view'
-import { FileCode2, Save } from 'lucide-react'
+import { FileCode2, Info, Save } from 'lucide-react'
 import {
   httpFileRequestToDefinition,
   parseHttpFile,
@@ -16,13 +17,15 @@ import { api, errorMessage } from '../api/client'
 import { t } from '../i18n'
 import { useApp } from '../state/store'
 import { formatDuration, formatSize } from '../utils/format'
-import { localErrorResponse } from '../utils/request'
+import { findHttpFileFoldRange } from '../utils/http-file-fold'
+import { findHttpFileRequest, localErrorResponse } from '../utils/request'
 import { formatResponseBody, rawResponseFallback, responseTone } from '../utils/response-display'
 import {
   createHttpFileVariableContext,
   type HttpFileVariableHoverInfo,
   type HttpFileVariableScope,
 } from '../utils/http-file-variables'
+import { HttpFileHelpModal } from './HttpFileHelpModal'
 import { HttpFileResponseModal } from './HttpFileResponseModal'
 
 /** Props for the HTTP-file collection editor. */
@@ -89,6 +92,8 @@ const tokenClasses = {
   number: 'pm-http-tok-number',
   varref: 'pm-http-tok-varref',
   response: 'pm-http-tok-response',
+  script: 'pm-http-tok-script',
+  scriptref: 'pm-http-tok-scriptref',
 }
 
 interface EditorDiagnostic {
@@ -138,6 +143,7 @@ function variableScopeLabel(scope: HttpFileVariableScope): string {
     case 'collection': return t('httpFile.variableTooltip.scope.collection')
     case 'global': return t('httpFile.variableTooltip.scope.global')
     case 'dynamic': return t('httpFile.variableTooltip.scope.dynamic')
+    case 'script': return t('httpFile.variableTooltip.scope.script')
     case 'unknown': return t('httpFile.variableTooltip.scope.unknown')
   }
 }
@@ -169,6 +175,13 @@ function buildVariableTooltip(target: VariableHoverTarget, info: HttpFileVariabl
     const note = document.createElement('div')
     note.className = 'pm-http-var-tooltip-note'
     note.textContent = t('httpFile.variableTooltip.dynamicHint')
+    dom.append(note)
+    return dom
+  }
+  if (info.scope === 'script') {
+    const note = document.createElement('div')
+    note.className = 'pm-http-var-tooltip-note'
+    note.textContent = t('httpFile.variableTooltip.scriptHint')
     dom.append(note)
     return dom
   }
@@ -231,6 +244,15 @@ function addSyntaxDecorations(
     }).range(line.from))
   }
   const commentLines = new Set<number>([...parsed.comments, ...parsed.separators])
+  const scriptLines = new Set<number>()
+  for (const script of parsed.scripts) {
+    const last = Math.min(script.endLine, doc.lines - 1)
+    for (let lineIndex = script.line; lineIndex <= last; lineIndex += 1) {
+      scriptLines.add(lineIndex)
+      const scriptLine = clampedLine(doc, lineIndex)
+      addMark(ranges, doc, scriptLine.from, scriptLine.to, tokenClasses.script)
+    }
+  }
 
   for (const variable of parsed.variables) {
     const line = clampedLine(doc, variable.line)
@@ -291,13 +313,14 @@ function addSyntaxDecorations(
   }
 
   for (let lineIndex = 0; lineIndex < doc.lines; lineIndex += 1) {
-    if (commentLines.has(lineIndex)) continue
+    if (commentLines.has(lineIndex) || scriptLines.has(lineIndex)) continue
     const line = doc.line(lineIndex + 1)
     const referencePattern = /\{\{[^{}]+\}\}/gu
     let referenceMatch: RegExpExecArray | null = referencePattern.exec(line.text)
     while (referenceMatch !== null) {
       const start = referenceMatch.index
-      addMark(ranges, doc, line.from + start, line.from + start + referenceMatch[0].length, tokenClasses.varref)
+      const className = /^\{\{\s*@/u.test(referenceMatch[0]) ? tokenClasses.scriptref : tokenClasses.varref
+      addMark(ranges, doc, line.from + start, line.from + start + referenceMatch[0].length, className)
       referenceMatch = referencePattern.exec(line.text)
     }
   }
@@ -351,8 +374,8 @@ class RunRequestWidget extends WidgetType {
     const label = document.createElement('span')
     label.className = 'pm-http-run-label'
     label.textContent = this.request.name === this.request.url
-      ? `Request ${String(this.request.index + 1)}`
-      : `Request ${String(this.request.index + 1)} · ${this.request.name}`
+      ? t('httpFile.requestLabel', { index: this.request.index + 1 })
+      : t('httpFile.requestLabelNamed', { index: this.request.index + 1, name: this.request.name })
     row.append(runButton, label)
     wrap.append(row)
     return wrap
@@ -628,13 +651,15 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
   uiRef.current = ui
   const rawResponses = httpFileResponses[tab.id]
   const responses = useMemo<Record<string, HttpResponseData>>(() => rawResponses ?? {}, [rawResponses])
+  const linkedRequest = findHttpFileRequest(tab, data?.requests ?? [])
+  const collectionId = linkedRequest?.collectionId ?? tab.collectionId
   const variableContext = useMemo(() => createHttpFileVariableContext({
     parsed,
     responses,
     data,
     activeEnvironmentId: ui.activeEnvironmentId,
-    collectionId: tab.collectionId,
-  }), [parsed, responses, data, ui.activeEnvironmentId, tab.collectionId])
+    collectionId,
+  }), [parsed, responses, data, ui.activeEnvironmentId, collectionId])
   const variableContextRef = useRef(variableContext)
   variableContextRef.current = variableContext
   const runtimeErrors = useMemo(() => variableContext.resolutionErrors.filter(error => (
@@ -651,6 +676,7 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
   const [running, setRunning] = useState<Record<string, boolean>>({})
   const runningRef = useRef<Set<string>>(new Set())
   const [preview, setPreview] = useState<{ request: HttpFileRequest; response: HttpResponseData } | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
 
   const runRequest = useCallback(async (request: HttpFileRequest): Promise<void> => {
     const currentData = dataRef.current
@@ -660,9 +686,14 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
     runningRef.current.add(request.key)
     setRunning(previous => ({ ...previous, [request.key]: true }))
     try {
+      const linked = findHttpFileRequest(currentTab, currentData.requests)
+      if (linked === undefined) {
+        toast(t('toast.actionFailed'), 'error')
+        return
+      }
       const result = await api.post<SendRequestResult>('/api/http-file/send', {
         workspaceId: currentData.activeWorkspaceId,
-        collectionId: currentTab.collectionId,
+        requestId: linked.id,
         requestIndex: request.index,
         environmentId: currentUi.activeEnvironmentId,
         content: currentTab.draft,
@@ -711,6 +742,7 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
         doc: tabRef.current.draft,
         extensions: [
           basicSetup,
+          foldService.of((state, lineStart, lineEnd) => findHttpFileFoldRange(state.doc, lineStart, lineEnd)),
           EditorView.lineWrapping,
           inlineField,
           editorTheme,
@@ -770,7 +802,7 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
         <div className="pm-httpfile-title">
           <span className="pm-httpfile-icon"><FileCode2 size={17} /></span>
           <h2>{tab.title}</h2>
-          <span className="pm-badge" data-tone="info">HTTP File</span>
+          <span className="pm-badge" data-tone="info">{t('httpFile.badge')}</span>
         </div>
         <div className="pm-httpfile-actions">
           <span className="pm-httpfile-state" data-dirty={tab.dirty}>{tab.dirty ? t('httpFile.unsaved') : t('httpFile.saved')}</span>
@@ -786,7 +818,9 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
         </div>
       </div>
       <div className="pm-httpfile-meta">
-        <span>{t('httpFile.editorHint')}</span>
+        <button type="button" className="pm-httpfile-help-btn" onClick={() => { setHelpOpen(true) }}>
+          <Info size={13} /> {t('httpFile.help.button')}
+        </button>
         <span className="pm-httpfile-counts">
           {t('httpFile.variables', { count: parsed.variables.length })}
           {' · '}
@@ -806,6 +840,9 @@ export function HttpFileEditor({ tab }: HttpFileEditorProps): ReactNode {
         <div className="pm-httpfile-empty">{t('httpFile.noRequests')}</div>
       )}
       <div className="pm-httpfile-editor" ref={hostRef} />
+      {helpOpen && (
+        <HttpFileHelpModal onClose={() => { setHelpOpen(false) }} />
+      )}
       {preview !== null && (
         <HttpFileResponseModal
           requestLabel={previewLabelFor(preview.request, preview.response)}

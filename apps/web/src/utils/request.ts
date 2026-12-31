@@ -2,7 +2,7 @@
  * Request definition cloning and error-response helpers.
  */
 
-import type { HttpResponseData, RequestDefinition, SavedRequest } from '@postman-studio/shared'
+import type { HttpFileTabState, HttpResponseData, RequestDefinition, SavedRequest } from '@postman-studio/shared'
 
 /**
  * Strip storage metadata from a saved request for editing in a tab.
@@ -23,6 +23,21 @@ export function definitionFromSaved(saved: SavedRequest): RequestDefinition {
     scripts: structuredClone(saved.scripts),
     settings: structuredClone(saved.settings),
   }
+}
+
+/**
+ * Resolve the HTTP-file request behind a tab, including legacy tabs that only stored a collection id.
+ * @param tab - HTTP-file tab fields.
+ * @param requests - Current saved requests.
+ * @returns Matching HTTP-file request or undefined.
+ */
+export function findHttpFileRequest(
+  tab: Pick<HttpFileTabState, 'requestId' | 'collectionId'>,
+  requests: readonly SavedRequest[],
+): SavedRequest | undefined {
+  if (tab.requestId !== null) return requests.find(request => request.kind === 'http' && request.id === tab.requestId)
+  return requests.find(request => request.kind === 'http' && String(request.id) === String(tab.collectionId))
+    ?? requests.find(request => request.kind === 'http' && request.collectionId === tab.collectionId)
 }
 
 /**

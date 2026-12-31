@@ -92,8 +92,7 @@ describe('MCP workspace controls', () => {
           { key: 'baseUrl', initialValue: echo.url, currentValue: echo.url },
           { key: 'who', initialValue: 'collection-who', currentValue: 'collection-who' },
         ],
-      }) as { id: string; name: string; kind: string }
-      expect(folder.kind).toBe('folder')
+      }) as { id: string; name: string }
       expect(folder.name).toBe('ACP API Tests')
 
       const created = await callTool(mcp.client, 'create_request', {
@@ -163,23 +162,24 @@ describe('MCP workspace controls', () => {
       const entry = await callTool(mcp.client, 'get_history_entry', { historyId: history[0]?.id }) as { id: string }
       expect(entry.id).toBe(history[0]?.id)
 
-      const files = await callTool(mcp.client, 'create_collection', {
+      const files = await callTool(mcp.client, 'create_request', {
+        collectionId: folder.id,
         name: 'ACP HTTP File',
         kind: 'http',
         content: "@baseUrl = '" + echo.url + "'\n\nGET {{baseUrl}}/echo?httpfile=1\n",
       }) as { id: string; kind: string; content: string }
       expect(files.kind).toBe('http')
-      const parsed = await callTool(mcp.client, 'get_http_file', { collectionId: files.id }) as {
+      const parsed = await callTool(mcp.client, 'get_http_file', { requestId: files.id }) as {
         requests: Array<{ method: string; url: string }>
       }
       expect(parsed.requests).toHaveLength(1)
       const updatedFile = await callTool(mcp.client, 'update_http_file', {
-        collectionId: files.id,
+        requestId: files.id,
         content: "@baseUrl = '" + echo.url + "'\n\nGET {{baseUrl}}/echo?httpfile=2\n\n### Two\nGET {{baseUrl}}/echo?second=1\n",
       }) as { requestCount: number }
       expect(updatedFile.requestCount).toBe(2)
       const fileSent = await callTool(mcp.client, 'send_http_file_request', {
-        collectionId: files.id,
+        requestId: files.id,
         requestIndex: 1,
       }) as { status: number; body: string }
       expect(fileSent.status).toBe(200)
@@ -206,7 +206,7 @@ describe('MCP workspace controls', () => {
       await callTool(mcp.client, 'clear_cookies')
       await callTool(mcp.client, 'delete_request', { requestId: created.id })
       await callTool(mcp.client, 'delete_environment', { environmentId: env.id })
-      await callTool(mcp.client, 'delete_collection', { collectionId: files.id })
+      await callTool(mcp.client, 'delete_request', { requestId: files.id })
       await callTool(mcp.client, 'delete_collection', { collectionId: folder.id })
     }
     finally {
@@ -220,9 +220,7 @@ describe('MCP workspace controls', () => {
     const collection = harness.app.services.collections.create({
       workspaceId: active,
       name: 'Active Only',
-      kind: 'folder',
       description: '',
-      content: '',
       variables: [],
     })
     const mcp = await connectMcp(harness.app.services.mcp.endpointFor(other.id))

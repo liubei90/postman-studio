@@ -220,7 +220,7 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
   }
 
   const copyBody = async (): Promise<void> => {
-    const ok = await copyText(response.bodyEncoding === 'base64' ? '[binary response body]' : response.body)
+    const ok = await copyText(response.bodyEncoding === 'base64' ? '[二进制响应体]' : response.body)
     toast(ok ? t('common.copiedValue') : t('common.copyFailed'), ok ? 'success' : 'error')
   }
 
@@ -535,8 +535,8 @@ export function ResponsePane({ response, sending, request }: ResponsePaneProps):
                           <td>{cookie.name}</td>
                           <td>{cookie.value}</td>
                           <td>{cookie.expires === null ? t('cookies.session') : formatClock(cookie.expires)}</td>
-                          <td>{cookie.secure ? 'Yes' : 'No'}</td>
-                          <td>{cookie.httpOnly ? 'Yes' : 'No'}</td>
+                          <td>{cookie.secure ? t('common.yes') : t('common.no')}</td>
+                          <td>{cookie.httpOnly ? t('common.yes') : t('common.no')}</td>
                           <td>{cookie.sameSite ?? '—'}</td>
                         </tr>
                       ))}

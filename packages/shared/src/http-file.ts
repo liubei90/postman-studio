@@ -10,6 +10,7 @@ import {
   parseHttpFileVariableValue,
   type HttpFileResponseReference,
 } from './http-file-response-variables.js'
+import { scanHttpFileScriptReferences, type HttpFileScript } from './http-file-scripts.js'
 
 /** Default text inserted when creating a new HTTP file collection. */
 export const HTTP_FILE_TEMPLATE = `@baseUrl = 'http://localhost:8080'
@@ -49,6 +50,8 @@ export interface HttpFileRequest {
   headers: HttpFileHeader[]
   body: string
   bodyLanguage: 'json' | 'text' | 'none'
+  /** Whether HTTPS certificate verification is enabled for this request. */
+  strictSSL: boolean
   line: number
   endLine: number
   bodyStartLine: number | null
@@ -67,6 +70,7 @@ export interface HttpFileDocument {
   variables: HttpFileVariable[]
   parameters: Record<string, string>
   requests: HttpFileRequest[]
+  scripts: HttpFileScript[]
   comments: number[]
   separators: number[]
   errors: HttpFileError[]
@@ -76,14 +80,19 @@ const METHOD_PATTERN = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNEC
 const VARIABLE_PATTERN = /^\s*@([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*?)\s*$/u
 const HEADER_PATTERN = /^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*?)\s*$/u
 const NAME_PATTERN = /^\s*#\s*@name\s+(.+?)\s*$/u
+const STRICT_SSL_PATTERN = /^\s*#\s*@strictSSL(?:\s+(.*?))?\s*$/u
 const RESPONSE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/u
 const ORDINAL_RESPONSE_PATTERN = /^res([1-9][0-9]*)$/u
+const SCRIPT_START_PATTERN = /^\s*#\s*@script(?:\s+(.*?))?\s*$/u
+const SCRIPT_END_PATTERN = /^\s*#\s*@end\s*$/u
+const SCRIPT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u
 
 interface BuildingRequest {
   line: number
   method: string
   url: string
   name: string | null
+  strictSSL: boolean
   headers: HttpFileHeader[]
   inBody: boolean
   bodyLines: string[]
@@ -132,6 +141,7 @@ function finishCurrent(building: BuildingRequest | null, lines: readonly string[
     headers: building.headers,
     body,
     bodyLanguage,
+    strictSSL: building.strictSSL,
     line: building.line,
     endLine: building.lastContentLine,
     bodyStartLine: body === '' ? null : building.bodyStartLine,
@@ -142,12 +152,13 @@ function finishCurrent(building: BuildingRequest | null, lines: readonly string[
 }
 
 /** Create a new request builder. */
-function createBuilding(line: number, method: string, url: string, name: string | null): BuildingRequest {
+function createBuilding(line: number, method: string, url: string, name: string | null, strictSSL: boolean): BuildingRequest {
   return {
     line,
     method: method.toUpperCase(),
     url: normalizeUrl(url),
     name,
+    strictSSL,
     headers: [],
     inBody: false,
     bodyLines: [],
@@ -183,19 +194,73 @@ export function parseHttpFile(source: string): HttpFileDocument {
   const variables: HttpFileVariable[] = []
   let parameters: Record<string, string> = {}
   const requests: HttpFileRequest[] = []
+  const scripts: HttpFileScript[] = []
   const comments: number[] = []
   const separators: number[] = []
   const errors: HttpFileError[] = []
   let pendingName: string | null = null
+  let pendingStrictSSL = true
   let current: BuildingRequest | null = null
+  let scriptDraft: { name: string; line: number; lines: string[]; valid: boolean } | null = null
   const recordVariable = (name: string, rawValue: string, line: number): void => {
     const parsed = parseHttpFileVariableValue(rawValue, line, errors)
     variables.push({ name, ...parsed, line })
+  }
+  const startRequest = (line: number, method: string, url: string): BuildingRequest => {
+    const building = createBuilding(line, method, url, pendingName, pendingStrictSSL)
+    pendingName = null
+    pendingStrictSSL = true
+    return building
   }
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? ''
     const trimmed = line.trim()
+
+    if (scriptDraft !== null) {
+      if (SCRIPT_END_PATTERN.test(trimmed)) {
+        if (scriptDraft.valid) {
+          scripts.push({
+            name: scriptDraft.name,
+            source: scriptDraft.lines.join('\n'),
+            line: scriptDraft.line,
+            endLine: index,
+            closed: true,
+          })
+        }
+        scriptDraft = null
+        continue
+      }
+      scriptDraft.lines.push(line)
+      continue
+    }
+
+    const scriptStart = SCRIPT_START_PATTERN.exec(trimmed)
+    if (scriptStart !== null) {
+      current = finishCurrent(current, lines, requests)
+      const rawName = (scriptStart[1] ?? '').trim()
+      let valid = true
+      if (!SCRIPT_NAME_PATTERN.test(rawName)) {
+        valid = false
+        if (rawName === '') {
+          errors.push({ line: index, message: '脚本指令缺少模块名，请使用 "# @script <name>"。' })
+        }
+        else {
+          errors.push({ line: index, message: '无效的脚本模块名 "' + rawName + '"：名称需以字母或下划线开头，且只能包含字母、数字和 "_"。' })
+        }
+      }
+      else if (scripts.some(script => script.name === rawName)) {
+        valid = false
+        errors.push({ line: index, message: '脚本模块名 "' + rawName + '" 重复，模块名必须唯一。' })
+      }
+      scriptDraft = { name: rawName, line: index, lines: [], valid }
+      continue
+    }
+
+    if (SCRIPT_END_PATTERN.test(trimmed)) {
+      errors.push({ line: index, message: '"# @end" 没有匹配的 "# @script"。' })
+      continue
+    }
 
     if (trimmed.startsWith('###')) {
       current = finishCurrent(current, lines, requests)
@@ -212,10 +277,27 @@ export function parseHttpFile(source: string): HttpFileDocument {
       if (name !== '' && !RESPONSE_NAME_PATTERN.test(name)) {
         errors.push({
           line: index,
-          message: `Response name "${name}" must start with a letter or underscore and contain only letters, digits, "_" or "-". Use "### Title" for a display-only name.`,
+          message: `响应名称 "${name}" 需以字母或下划线开头，且只能包含字母、数字、"_" 或 "-"。仅用于显示的标题请使用 "### 标题"。`,
         })
       }
       pendingName = name
+      comments.push(index)
+      continue
+    }
+
+    const strictSslMatch = STRICT_SSL_PATTERN.exec(line)
+    if (strictSslMatch !== null) {
+      current = finishCurrent(current, lines, requests)
+      const rawValue = (strictSslMatch[1] ?? '').trim()
+      const normalized = rawValue.toLowerCase()
+      if (normalized === 'true') pendingStrictSSL = true
+      else if (normalized === 'false') pendingStrictSSL = false
+      else {
+        errors.push({
+          line: index,
+          message: '无效的 strictSSL 值 "' + rawValue + '"，请使用 "# @strictSSL true" 或 "# @strictSSL false"。',
+        })
+      }
       comments.push(index)
       continue
     }
@@ -243,12 +325,11 @@ export function parseHttpFile(source: string): HttpFileDocument {
       }
       const requestMatch = METHOD_PATTERN.exec(line)
       if (requestMatch !== null) {
-        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
-        pendingName = null
+        current = startRequest(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '')
         continue
       }
       if (/^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s*$/iu.test(line)) {
-        errors.push({ line: index, message: 'Request line is missing a URL' })
+        errors.push({ line: index, message: '请求行缺少 URL' })
       }
       continue
     }
@@ -267,8 +348,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
       const requestMatch = METHOD_PATTERN.exec(line)
       if (requestMatch !== null) {
         current = finishCurrent(current, lines, requests)
-        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
-        pendingName = null
+        current = startRequest(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '')
         continue
       }
       const variableMatch = VARIABLE_PATTERN.exec(line)
@@ -294,8 +374,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
       const requestMatch = METHOD_PATTERN.exec(line)
       if (requestMatch !== null && !/^\s+/u.test(line)) {
         current = finishCurrent(current, lines, requests)
-        current = createBuilding(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '', pendingName)
-        pendingName = null
+        current = startRequest(index, requestMatch[1] ?? 'GET', requestMatch[2] ?? '')
         continue
       }
       const variableMatch = VARIABLE_PATTERN.exec(line)
@@ -309,13 +388,26 @@ export function parseHttpFile(source: string): HttpFileDocument {
   }
 
   finishCurrent(current, lines, requests)
+  if (scriptDraft !== null) {
+    const label = scriptDraft.name === '' ? '脚本块' : '脚本模块“' + scriptDraft.name + '”'
+    errors.push({ line: scriptDraft.line, message: label + ' 缺少 "# @end"。' })
+    if (scriptDraft.valid) {
+      scripts.push({
+        name: scriptDraft.name,
+        source: scriptDraft.lines.join('\n'),
+        line: scriptDraft.line,
+        endLine: Math.max(scriptDraft.line, lines.length - 1),
+        closed: false,
+      })
+    }
+  }
   for (const request of requests) {
     if (request.responseName === null) continue
     const ordinal = ORDINAL_RESPONSE_PATTERN.exec(request.responseName)
     if (ordinal !== null && Number(ordinal[1]) !== request.index + 1) {
       errors.push({
         line: request.line,
-        message: `Response name "${request.responseName}" conflicts with automatic alias res${String(request.index + 1)}.`,
+        message: `响应名称 "${request.responseName}" 与自动别名 res${String(request.index + 1)} 冲突。`,
       })
       request.responseName = null
     }
@@ -328,13 +420,29 @@ export function parseHttpFile(source: string): HttpFileDocument {
   for (const request of requests) {
     if (request.responseName === null) continue
     if ((nameCounts.get(request.responseName) ?? 0) > 1) {
-      errors.push({ line: request.line, message: `Duplicate response name "${request.responseName}"; response names must be unique.` })
+      errors.push({ line: request.line, message: `响应名称 "${request.responseName}" 重复，响应名称必须唯一。` })
     }
   }
   for (const variable of variables) {
     if (!variable.isResponse || variable.responseRef === null) continue
     const target = findHttpFileResponseTarget(requests, variable.responseRef.name)
     if (target.kind === 'missing') errors.push({ line: variable.line, message: target.message })
+  }
+  const scriptNames = new Set(scripts.map(script => script.name))
+  const validateScriptTemplates = (template: string, baseLine: number): void => {
+    const scan = scanHttpFileScriptReferences(template, baseLine)
+    for (const issue of scan.issues) errors.push(issue)
+    for (const reference of scan.references) {
+      if (scriptNames.has(reference.module)) continue
+      errors.push({
+        line: reference.line,
+        message: '未定义脚本模块 "' + reference.module + '"，请在 HTTP 文件中添加 "# @script ' + reference.module + '"。',
+      })
+    }
+  }
+  for (const request of requests) validateScriptTemplates(request.raw, request.line)
+  for (const variable of variables) {
+    if (!variable.isResponse) validateScriptTemplates(variable.value, variable.line)
   }
   parameters = {}
   const effectiveVariables = new Map<string, HttpFileVariable>()
@@ -343,7 +451,7 @@ export function parseHttpFile(source: string): HttpFileDocument {
     if (!variable.isResponse) parameters[variable.name] = variable.value
   }
   errors.sort((left, right) => left.line - right.line)
-  return { variables, parameters, requests, comments, separators, errors }
+  return { variables, parameters, requests, scripts, comments, separators, errors }
 }
 
 /**
@@ -371,5 +479,6 @@ export function httpFileRequestToDefinition(request: HttpFileRequest): RequestDe
     }
   }
   definition.auth = { type: 'none', params: {} }
+  definition.settings.strictSSL = request.strictSSL
   return definition
 }

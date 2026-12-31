@@ -25,10 +25,10 @@ const PRE_SNIPPETS: Snippet[] = [
 ]
 
 const TEST_SNIPPETS: Snippet[] = [
-  { labelKey: 'request.snippetStatus200', code: 'pm.test("Status code is 200", () => {\n  pm.response.to.have.status(200);\n});' },
-  { labelKey: 'request.snippetJson', code: 'pm.test("Response body is JSON", () => {\n  const json = pm.response.json();\n  pm.expect(json).to.be.an("object");\n});' },
-  { labelKey: 'request.snippetResponseTime', code: 'pm.test("Response time is less than 500ms", () => {\n  pm.expect(pm.response.responseTime).to.be.below(500);\n});' },
-  { labelKey: 'request.snippetBodyContains', code: 'pm.test("Body contains expected text", () => {\n  pm.expect(pm.response.text()).to.include("expected");\n});' },
+  { labelKey: 'request.snippetStatus200', code: 'pm.test("状态码为 200", () => {\n  pm.response.to.have.status(200);\n});' },
+  { labelKey: 'request.snippetJson', code: 'pm.test("响应体为 JSON", () => {\n  const json = pm.response.json();\n  pm.expect(json).to.be.an("object");\n});' },
+  { labelKey: 'request.snippetResponseTime', code: 'pm.test("响应时间小于 500 毫秒", () => {\n  pm.expect(pm.response.responseTime).to.be.below(500);\n});' },
+  { labelKey: 'request.snippetBodyContains', code: 'pm.test("响应体包含预期文本", () => {\n  pm.expect(pm.response.text()).to.include("expected");\n});' },
 ]
 
 export function ScriptEditor({ tabId, kind, scripts }: ScriptEditorProps): ReactNode {

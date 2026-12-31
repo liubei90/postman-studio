@@ -20,17 +20,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     response = await fetch(path, init)
   }
   catch (error) {
-    throw new RequestFailedError('NETWORK_ERROR', 'Could not reach the Postman Studio host. Check that it is running and try again.', 0, { cause: error })
+    throw new RequestFailedError('NETWORK_ERROR', '无法连接 Postman Studio Host，请确认 Host 已启动后重试。', 0, { cause: error })
   }
   let payload: unknown
   try {
     payload = await response.json()
   }
   catch (error) {
-    throw new RequestFailedError('INVALID_RESPONSE', `The host returned HTTP ${String(response.status)} with an unreadable body.`, response.status, { cause: error })
+    throw new RequestFailedError('INVALID_RESPONSE', `Host 返回了 HTTP ${String(response.status)}，但响应内容无法解析。`, response.status, { cause: error })
   }
   if (!isApiEnvelope(payload)) {
-    throw new RequestFailedError('INVALID_RESPONSE', 'The host returned an unexpected response.', response.status)
+    throw new RequestFailedError('INVALID_RESPONSE', 'Host 返回了无法识别的响应。', response.status)
   }
   const envelope = payload as ApiEnvelope<T>
   if (!envelope.ok) {
@@ -51,5 +51,5 @@ export const api = {
 /** Extract a user-safe message from a caught error. */
 export function errorMessage(error: unknown): string {
   if (error instanceof AppError) return error.message
-  return 'Something went wrong. Try again.'
+  return '操作失败，请重试。'
 }

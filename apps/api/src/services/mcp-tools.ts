@@ -411,7 +411,6 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
       collections: collections.map(collection => ({
         id: collection.id,
         name: collection.name,
-        kind: collection.kind,
         description: collection.description,
         requestCount: requests.filter(request => request.collectionId === collection.id).length,
         folderCount: folders.filter(folder => folder.collectionId === collection.id).length,
@@ -438,19 +437,18 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     }
   })
 
-  add('list_collections', 'List collections in the current workspace with their ids, names, kinds (folder or http) and descriptions.', z.object({}), () => {
+  add('list_collections', 'List collections in the current workspace with their ids, names and descriptions.', z.object({}), () => {
     const requests = deps.collections.listRequestsByWorkspace(workspaceId)
     return deps.collectionService.list(workspaceId).map(collection => ({
       id: collection.id,
       name: collection.name,
-      kind: collection.kind,
       description: collection.description,
       requestCount: requests.filter(request => request.collectionId === collection.id).length,
       updatedAt: collection.updatedAt,
     }))
   })
 
-  add('get_collection', 'Get one collection with full definition, its folders and requests (or HTTP file text content).', z.object({ collectionId: collectionIdSchema }), (args) => {
+  add('get_collection', 'Get one collection with full definition, its folders and requests (including HTTP file requests with their text content).', z.object({ collectionId: collectionIdSchema }), (args) => {
     const collection = getCollection(ctx, args.collectionId)
     return {
       collection,
@@ -459,23 +457,17 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     }
   })
 
-  add('create_collection', 'Create a folder collection (default) or an HTTP text-file collection (kind: "http"; content defaults to the sample HTTP template).', z.object({
+  add('create_collection', 'Create a folder collection.', z.object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(20000).default(''),
-    kind: z.enum(['folder', 'http']).default('folder'),
-    content: z.string().max(2_000_000).optional(),
     auth: authInputSchema.optional(),
     variables: z.array(variableInputSchema).default([]),
     scripts: scriptsInputSchema.optional(),
   }), (args) => {
-    const kind = args.kind
-    const content = kind === 'http' ? (args.content ?? HTTP_FILE_TEMPLATE) : ''
     const input = collectionCreateSchema.parse({
       workspaceId,
       name: args.name,
       description: args.description,
-      kind,
-      content,
       ...(args.auth === undefined ? {} : { auth: toAuth(args.auth) }),
       variables: toVariableRows(args.variables),
       ...(args.scripts === undefined ? {} : { scripts: toScripts(args.scripts) }),
@@ -483,11 +475,10 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     return deps.collectionService.create(input)
   })
 
-  add('update_collection', 'Update a collection name, description, auth, variables, scripts, or (for HTTP file collections) text content.', z.object({
+  add('update_collection', 'Update a collection name, description, auth, variables or scripts.', z.object({
     collectionId: collectionIdSchema,
     name: z.string().trim().min(1).max(200).optional(),
     description: z.string().max(20000).optional(),
-    content: z.string().max(2_000_000).optional(),
     auth: authInputSchema.optional(),
     variables: z.array(variableInputSchema).optional(),
     scripts: scriptsInputSchema.optional(),
@@ -496,7 +487,6 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     const patch: Record<string, unknown> = {}
     if (args.name !== undefined) patch.name = args.name
     if (args.description !== undefined) patch.description = args.description
-    if (args.content !== undefined) patch.content = args.content
     if (args.auth !== undefined) patch.auth = toAuth(args.auth)
     if (args.variables !== undefined) patch.variables = toVariableRows(args.variables)
     if (args.scripts !== undefined) patch.scripts = toScripts(args.scripts)
@@ -509,7 +499,7 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     return { deleted: true, collectionId: args.collectionId }
   })
 
-  add('duplicate_collection', 'Duplicate a collection and its folders/requests or HTTP file content.', z.object({ collectionId: collectionIdSchema }), (args) => {
+  add('duplicate_collection', 'Duplicate a collection and its folders, requests and HTTP files.', z.object({ collectionId: collectionIdSchema }), (args) => {
     getCollection(ctx, args.collectionId)
     return deps.collectionService.duplicate(args.collectionId)
   })
@@ -584,21 +574,26 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
   add('create_request', 'Create a saved request in a folder collection. Provide method, URL, headers, body and other request fields.', requestFieldsInputSchema.extend({
     collectionId: collectionIdSchema,
     folderId: folderIdSchema.nullable().default(null),
+    kind: z.enum(['request', 'http']).default('request'),
+    content: z.string().max(2_000_000).optional(),
   }), (args) => {
     getCollection(ctx, args.collectionId)
     if (args.folderId !== null) folderInCollection(ctx, args.folderId, args.collectionId)
-    const base = createEmptyRequest(args.name ?? 'Untitled Request')
+    const base = createEmptyRequest(args.name ?? (args.kind === 'http' ? 'HTTP 文件' : '未命名请求'))
     const definition = applyRequestFields(base, args)
     return deps.collectionService.createRequest(requestCreateSchema.parse({
       ...definition,
       collectionId: args.collectionId,
       folderId: args.folderId,
+      kind: args.kind,
+      content: args.kind === 'http' ? (args.content ?? HTTP_FILE_TEMPLATE) : '',
     }))
   })
 
   add('update_request', 'Update one saved request. Only supplied fields change; folderId moves the request (null for collection root).', requestFieldsInputSchema.extend({
     requestId: requestIdSchema,
     folderId: folderIdSchema.nullable().optional(),
+    content: z.string().max(2_000_000).optional(),
   }), (args) => {
     const current = getSavedRequest(ctx, args.requestId)
     if (args.folderId !== undefined && args.folderId !== null) folderInCollection(ctx, args.folderId, current.collectionId)
@@ -607,6 +602,7 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     return deps.collectionService.updateRequest(args.requestId, requestUpdateSchema.parse({
       definition,
       ...(args.folderId === undefined ? {} : { folderId: args.folderId }),
+      ...(args.content === undefined ? {} : { content: args.content }),
     }))
   })
 
@@ -672,15 +668,15 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     let requestId: RequestId | null = null
     if (args.requestId !== undefined) {
       const saved = getSavedRequest(ctx, args.requestId)
+      if (saved.kind === 'http') throw new BadRequestError('HTTP 文件请求请使用 send_http_file_request')
       request = requestDefinitionSchema.parse(saved)
       collectionId = saved.collectionId
       requestId = saved.id
     }
     else {
-      request = applyRequestFields(createEmptyRequest(args.request?.name ?? 'Untitled Request'), args.request ?? {})
+      request = applyRequestFields(createEmptyRequest(args.request?.name ?? '未命名请求'), args.request ?? {})
       if (args.collectionId !== undefined) {
         const collection = getCollection(ctx, args.collectionId)
-        if (collection.kind !== 'folder') throw new BadRequestError('Use send_http_file_request for HTTP file collections')
         collectionId = collection.id
       }
     }
@@ -699,7 +695,6 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     stopOnError: z.boolean().default(false),
   }), async (args) => {
     const collection = getCollection(ctx, args.collectionId)
-    if (collection.kind !== 'folder') throw new BadRequestError('Only folder collections can be run as a collection')
     const environmentId = resolveEnvironmentId(ctx, args.environmentId)
     return deps.runnerService.run({
       workspaceId,
@@ -714,46 +709,50 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     })
   })
 
-  add('get_http_file', 'Read and parse an HTTP file collection: static and response variables, requests with line ranges, headers, bodies and parser diagnostics.', z.object({ collectionId: collectionIdSchema }), (args) => {
-    const collection = getCollection(ctx, args.collectionId)
-    if (collection.kind !== 'http') throw new BadRequestError('Collection is not an HTTP file collection')
+  add('get_http_file', 'Read and parse an HTTP-file request: static and response variables, requests with line ranges, headers, bodies and parser diagnostics.', z.object({ requestId: requestIdSchema }), (args) => {
+    const request = getSavedRequest(ctx, args.requestId)
+    if (request.kind !== 'http') throw new BadRequestError('该请求不是 HTTP 文件')
     return {
-      collectionId: collection.id,
-      name: collection.name,
-      content: collection.content,
-      ...parseHttpFile(collection.content),
+      requestId: request.id,
+      collectionId: request.collectionId,
+      name: request.name,
+      content: request.content,
+      ...parseHttpFile(request.content),
     }
   })
 
-  add('update_http_file', 'Replace the full text content of an HTTP file collection. Parses immediately and returns parser diagnostics and request count.', z.object({
-    collectionId: collectionIdSchema,
+  add('update_http_file', 'Replace the full text content of an HTTP-file request. Parses immediately and returns parser diagnostics and request count.', z.object({
+    requestId: requestIdSchema,
     content: z.string().max(2_000_000),
   }), (args) => {
-    const collection = getCollection(ctx, args.collectionId)
-    if (collection.kind !== 'http') throw new BadRequestError('Collection is not an HTTP file collection')
+    const request = getSavedRequest(ctx, args.requestId)
+    if (request.kind !== 'http') throw new BadRequestError('该请求不是 HTTP 文件')
     const parsed = parseHttpFile(args.content)
-    const updated = deps.collectionService.update(collection.id, collectionUpdateSchema.parse({ content: args.content }))
+    const updated = deps.collectionService.updateRequest(request.id, requestUpdateSchema.parse({
+      definition: requestDefinitionSchema.parse(request),
+      content: args.content,
+    }))
     return {
-      collection: updated,
+      request: updated,
       requestCount: parsed.requests.length,
       variables: parsed.variables,
       errors: parsed.errors,
     }
   })
 
-  add('send_http_file_request', 'Execute one request (0-based requestIndex) parsed from an HTTP file collection using the host HTTP runtime. Responses are captured by request name (# @name) or 1-based resN alias so later requests can resolve @var = #res1.data.token; run upstream requests first. Optionally pass unsaved content to parse instead of stored content.', z.object({
-    collectionId: collectionIdSchema,
+  add('send_http_file_request', 'Execute one request (0-based requestIndex) parsed from an HTTP-file request using the host HTTP runtime. Responses are captured by request name (# @name) or 1-based resN alias so later requests can resolve @var = #res1.data.token; run upstream requests first. Optionally pass unsaved content to parse instead of stored content.', z.object({
+    requestId: requestIdSchema,
     requestIndex: z.number().int().min(0),
     environmentId: environmentIdSchema.nullable().optional(),
     content: z.string().max(2_000_000).optional(),
     includeRaw: z.boolean().default(false),
   }), async (args) => {
-    const collection = getCollection(ctx, args.collectionId)
-    if (collection.kind !== 'http') throw new BadRequestError('Collection is not an HTTP file collection')
+    const request = getSavedRequest(ctx, args.requestId)
+    if (request.kind !== 'http') throw new BadRequestError('该请求不是 HTTP 文件')
     const environmentId = resolveEnvironmentId(ctx, args.environmentId)
     const result = await deps.httpFileService.send({
       workspaceId,
-      collectionId: collection.id,
+      requestId: request.id,
       requestIndex: args.requestIndex,
       environmentId,
       ...(args.content === undefined ? {} : { content: args.content }),
@@ -829,11 +828,12 @@ export function registerWorkspaceTools(server: McpServer, deps: McpToolDeps, wor
     let collectionId: CollectionId | null = null
     if (args.requestId !== undefined) {
       const saved = getSavedRequest(ctx, args.requestId)
+      if (saved.kind === 'http') throw new BadRequestError('HTTP 文件请求不支持生成普通请求代码')
       request = requestDefinitionSchema.parse(saved)
       collectionId = saved.collectionId
     }
     else {
-      request = applyRequestFields(createEmptyRequest(args.request?.name ?? 'Untitled Request'), args.request ?? {})
+      request = applyRequestFields(createEmptyRequest(args.request?.name ?? '未命名请求'), args.request ?? {})
       if (args.collectionId !== undefined) collectionId = getCollection(ctx, args.collectionId).id
     }
     const environmentId = resolveEnvironmentId(ctx, args.environmentId)

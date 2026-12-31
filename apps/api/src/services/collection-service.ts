@@ -21,6 +21,7 @@ import {
   type FolderUpdateInput,
   type RequestCreateInput,
   type RequestId,
+  type RequestMoveInput,
   type RequestUpdateInput,
   type SavedRequest,
   type WorkspaceId,
@@ -30,6 +31,10 @@ import { inTransaction } from '../db/database.js'
 import type { CollectionRepository } from '../repositories/collection-repository.js'
 import { toSavedRequest } from '../repositories/collection-repository.js'
 import type { WorkspaceRepository } from '../repositories/workspace-repository.js'
+
+type ScopeNode =
+  | { kind: 'folder'; folder: Folder }
+  | { kind: 'request'; request: SavedRequest }
 
 /** Application service coordinating collection writes and moves. */
 export class CollectionService {
@@ -63,8 +68,6 @@ export class CollectionService {
       workspaceId: input.workspaceId,
       name: input.name,
       description: input.description,
-      kind: input.kind,
-      content: input.kind === 'http' ? input.content : '',
       auth: input.auth ?? authConfigSchema.parse({}),
       variables: input.variables,
       scripts: input.scripts ?? requestScriptsSchema.parse({}),
@@ -78,14 +81,10 @@ export class CollectionService {
   /** Update collection metadata, auth, variables or scripts. */
   update(id: CollectionId, input: CollectionUpdateInput): Collection {
     const current = this.#repo.getCollection(id)
-    if (current.kind === 'folder' && input.content !== undefined) {
-      throw new BadRequestError('Only HTTP file collections store text content')
-    }
     const next: Collection = {
       ...current,
       name: input.name ?? current.name,
       description: input.description ?? current.description,
-      content: input.content ?? current.content,
       auth: input.auth ?? current.auth,
       variables: input.variables ?? current.variables,
       scripts: input.scripts ?? current.scripts,
@@ -109,7 +108,7 @@ export class CollectionService {
       const clone: Collection = {
         ...source,
         id: brand<string, 'CollectionId'>(newId()),
-        name: `${source.name} Copy`,
+        name: `${source.name} 副本`,
         sortOrder: this.#repo.nextCollectionSortOrder(source.workspaceId),
         createdAt: now,
         updatedAt: now,
@@ -158,8 +157,7 @@ export class CollectionService {
 
   /** Create a folder inside a collection or under another folder of the same collection. */
   createFolder(input: FolderCreateInput): Folder {
-    const collection = this.#repo.getCollection(input.collectionId)
-    if (collection.kind !== 'folder') throw new BadRequestError('Folders are only supported in folder collections')
+    this.#repo.getCollection(input.collectionId)
     if (input.parentFolderId !== null) this.#assertFolderInCollection(input.parentFolderId, input.collectionId)
     const now = new Date().toISOString()
     const folder: Folder = {
@@ -244,7 +242,7 @@ export class CollectionService {
             ...folder,
             id: brand<string, 'FolderId'>(newId()),
             parentFolderId,
-            name: isRoot ? `${folder.name} Copy` : folder.name,
+            name: isRoot ? `${folder.name} 副本` : folder.name,
             sortOrder: isRoot
               ? this.#repo.nextFolderSortOrder(source.collectionId, parentFolderId)
               : folder.sortOrder,
@@ -277,10 +275,9 @@ export class CollectionService {
     })
   }
 
-  /** Create a saved request in a collection or folder. */
+  /** Create a saved request or HTTP file in a collection or folder. */
   createRequest(input: RequestCreateInput): SavedRequest {
-    const collection = this.#repo.getCollection(input.collectionId)
-    if (collection.kind !== 'folder') throw new BadRequestError('Saved requests are only supported in folder collections')
+    this.#repo.getCollection(input.collectionId)
     if (input.folderId !== null) this.#assertFolderInCollection(input.folderId, input.collectionId)
     const definition = requestDefinitionSchema.parse(input)
     const placement = {
@@ -288,12 +285,17 @@ export class CollectionService {
       folderId: input.folderId,
       sortOrder: input.sortOrder ?? this.#repo.nextRequestSortOrder(input.collectionId, input.folderId),
     }
-    return this.#repo.createRequest(toSavedRequest(definition, placement))
+    const kind = input.kind
+    const content = kind === 'http' ? input.content : ''
+    return this.#repo.createRequest(toSavedRequest({ ...definition, kind, content }, placement))
   }
 
   /** Update a saved request's definition and optional placement. */
   updateRequest(id: RequestId, input: RequestUpdateInput): SavedRequest {
     const current = this.#repo.getRequest(id)
+    if (current.kind !== 'http' && input.content !== undefined) {
+      throw new BadRequestError('只有 HTTP 文件请求可以保存文本内容')
+    }
     const definition = requestDefinitionSchema.parse(input.definition)
     const nextFolderId = input.folderId === undefined ? current.folderId : input.folderId
     if (nextFolderId !== null) this.#assertFolderInCollection(nextFolderId, current.collectionId)
@@ -301,6 +303,8 @@ export class CollectionService {
     const next: SavedRequest = {
       ...definition,
       id: current.id,
+      kind: current.kind,
+      content: current.kind === 'http' ? (input.content ?? current.content) : '',
       collectionId: current.collectionId,
       folderId: nextFolderId,
       sortOrder: input.sortOrder ?? (moved ? this.#repo.nextRequestSortOrder(current.collectionId, nextFolderId) : current.sortOrder),
@@ -308,6 +312,87 @@ export class CollectionService {
       updatedAt: new Date().toISOString(),
     }
     return this.#repo.updateRequest(next)
+  }
+
+  /** Move or reorder one request inside or across collections and folders. */
+  moveRequest(id: RequestId, input: RequestMoveInput): SavedRequest {
+    const request = this.#repo.getRequest(id)
+    this.#repo.getCollection(input.collectionId)
+    if (input.folderId !== null) this.#assertFolderInCollection(input.folderId, input.collectionId)
+    if ((input.beforeRequestId ?? null) !== null && (input.afterRequestId ?? null) !== null) {
+      throw new BadRequestError('beforeRequestId 与 afterRequestId 只能指定一个')
+    }
+    return inTransaction(this.#db, () => {
+      const now = new Date().toISOString()
+      const sameScope = request.collectionId === input.collectionId && request.folderId === input.folderId
+      if (!sameScope) {
+        const remaining = this.#scopeNodes(request.collectionId, request.folderId)
+          .filter(node => !(node.kind === 'request' && node.request.id === request.id))
+        this.#applyScopeOrder(remaining, null, now)
+      }
+      const targets = this.#scopeNodes(input.collectionId, input.folderId)
+        .filter(node => !(node.kind === 'request' && node.request.id === request.id))
+      let insertAt = targets.length
+      const beforeId = input.beforeRequestId ?? null
+      const afterId = input.afterRequestId ?? null
+      const anchorId = beforeId !== null ? beforeId : afterId
+      if (anchorId !== null) {
+        const index = targets.findIndex(node => node.kind === 'request' && node.request.id === anchorId)
+        if (index < 0) throw new BadRequestError('参考请求不在目标集合或文件夹中')
+        insertAt = beforeId !== null ? index : index + 1
+      }
+      const moved: SavedRequest = {
+        ...request,
+        collectionId: input.collectionId,
+        folderId: input.folderId,
+        updatedAt: now,
+      }
+      const ordered: ScopeNode[] = [
+        ...targets.slice(0, insertAt),
+        { kind: 'request', request: moved },
+        ...targets.slice(insertAt),
+      ]
+      this.#applyScopeOrder(ordered, request.id, now)
+      return this.#repo.getRequest(id)
+    })
+  }
+
+  /** Sorted folder/request siblings in one collection scope, matching the client tree order. */
+  #scopeNodes(collectionId: CollectionId, folderId: FolderId | null): ScopeNode[] {
+    const nodes: ScopeNode[] = [
+      ...this.#repo.listFolders(collectionId)
+        .filter(folder => folder.parentFolderId === folderId)
+        .map((folder): ScopeNode => ({ kind: 'folder', folder })),
+      ...this.#repo.listRequestsByCollection(collectionId)
+        .filter(request => request.folderId === folderId)
+        .map((request): ScopeNode => ({ kind: 'request', request })),
+    ]
+    nodes.sort((left, right) => {
+      const leftOrder = left.kind === 'folder' ? left.folder.sortOrder : left.request.sortOrder
+      const rightOrder = right.kind === 'folder' ? right.folder.sortOrder : right.request.sortOrder
+      if (leftOrder !== rightOrder) return leftOrder - rightOrder
+      const leftName = left.kind === 'folder' ? left.folder.name : left.request.name
+      const rightName = right.kind === 'folder' ? right.folder.name : right.request.name
+      return leftName.localeCompare(rightName)
+    })
+    return nodes
+  }
+
+  /** Persist sequential sort orders for a scope; the moved request receives a fresh timestamp. */
+  #applyScopeOrder(nodes: readonly ScopeNode[], movedRequestId: RequestId | null, now: string): void {
+    nodes.forEach((node, index) => {
+      if (node.kind === 'folder') {
+        if (node.folder.sortOrder !== index) this.#repo.updateFolder({ ...node.folder, sortOrder: index })
+        return
+      }
+      const isMoved = node.request.id === movedRequestId
+      if (node.request.sortOrder === index && !isMoved) return
+      this.#repo.updateRequest({
+        ...node.request,
+        sortOrder: index,
+        updatedAt: isMoved ? now : node.request.updatedAt,
+      })
+    })
   }
 
   /** Delete a saved request and detach its history rows. */
@@ -320,7 +405,7 @@ export class CollectionService {
     const source = this.#repo.getRequest(id)
     const now = new Date().toISOString()
     const clone = toSavedRequest(
-      { ...structuredClone(source), name: `${source.name} Copy` },
+      { ...structuredClone(source), name: `${source.name} 副本` },
       {
         collectionId: source.collectionId,
         folderId: source.folderId,

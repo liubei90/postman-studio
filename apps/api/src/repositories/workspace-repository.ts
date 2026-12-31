@@ -67,7 +67,7 @@ export class WorkspaceRepository {
   ensureDefault(): Workspace {
     const existing = this.list()[0]
     if (existing !== undefined) return existing
-    return this.create({ name: 'My Workspace', description: '' })
+    return this.create({ name: '我的工作区', description: '' })
   }
 
   /** Create a workspace. */

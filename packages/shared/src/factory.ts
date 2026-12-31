@@ -25,7 +25,7 @@ export function createVariableRow(): VariableRow {
  * @param name - Display name of the request.
  * @returns A fresh GET request definition.
  */
-export function createEmptyRequest(name = 'Untitled Request'): RequestDefinition {
+export function createEmptyRequest(name = '未命名请求'): RequestDefinition {
   return requestDefinitionSchema.parse({ name })
 }
 

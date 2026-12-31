@@ -84,7 +84,7 @@ export class EnvironmentService {
     return this.#environments.create({
       ...source,
       id: brand<string, 'EnvironmentId'>(newId()),
-      name: `${source.name} Copy`,
+      name: `${source.name} 副本`,
       variables: source.variables.map(variable => ({ ...variable, id: newId() })),
       sortOrder: this.#environments.nextSortOrder(source.workspaceId),
       createdAt: now,

@@ -27,6 +27,7 @@ import {
   httpFileSendSchema,
   requestCreateSchema,
   requestIdSchema,
+  requestMoveSchema,
   requestUpdateSchema,
   runnerInputSchema,
   sendRequestSchema,
@@ -150,6 +151,10 @@ export function createApiRouter(app: Application): Router {
   })
   register('POST', '/api/requests/:id/duplicate', ctx => app.services.collections.duplicateRequest(
     requestIdSchema.parse(pathParam(ctx.params, 'id')),
+  ))
+  register('POST', '/api/requests/:id/move', ctx => app.services.collections.moveRequest(
+    requestIdSchema.parse(pathParam(ctx.params, 'id')),
+    validateInput(requestMoveSchema, ctx.body, 'requestMove'),
   ))
 
   register('POST', '/api/environments', ctx => app.services.environments.create(

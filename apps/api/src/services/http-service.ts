@@ -17,6 +17,7 @@ import {
   NotFoundError,
   brand,
   contentTypeForRawLanguage,
+  createEmptyRequest,
   headerValue,
   isTextContentType,
   newId,
@@ -52,7 +53,7 @@ import type { HistoryRepository } from '../repositories/history-repository.js'
 import type { WorkspaceRepository } from '../repositories/workspace-repository.js'
 import { cookieHeaderForUrl, cookieMatchesUrl, defaultCookiePath, parseSetCookie, storeResponseCookies } from './cookies.js'
 import { runPostmanScript, type ScriptCookieJar, type ScriptResponseData, type ScriptRunResult, type ScriptSendRequest } from './script-runner.js'
-import { createEmptyScopes, resolveVariables, variableRowsToMap, type VariableScopes } from './variables.js'
+import { createEmptyScopes, flattenVariableScopes, resolveVariables, variableRowsToMap, type VariableScopes } from './variables.js'
 
 /** Dependencies required to execute requests. */
 export interface HttpServiceDeps {
@@ -307,6 +308,55 @@ export class HttpService {
   }
 
   /**
+   * Collect the non-dynamic variable values visible to a request for HTTP-file script evaluation.
+   * @param input - Workspace, collection, environment and local variable overrides.
+   * @returns Merged values with local overrides taking precedence; dynamic `$...` variables are omitted.
+   */
+  variableSnapshot(input: {
+    workspaceId: WorkspaceId
+    collectionId: CollectionId | null
+    environmentId: EnvironmentId | null
+    localVariables?: Record<string, string>
+  }): Record<string, string> {
+    return flattenVariableScopes(this.#loadVariableContext(input).scopes)
+  }
+
+  /**
+   * Resolve ordinary `{{name}}` placeholders in an HTTP-file body with the same scopes a send uses.
+   * @param input - Workspace, collection, environment, local overrides and template text.
+   * @returns Template text with resolvable placeholders replaced; dynamic variables are generated here.
+   */
+  resolveHttpFileTemplate(input: {
+    workspaceId: WorkspaceId
+    collectionId: CollectionId | null
+    environmentId: EnvironmentId | null
+    localVariables?: Record<string, string>
+    template: string
+  }): string {
+    const ctx = this.#loadVariableContext(input)
+    return resolveVariables(input.template, ctx.scopes)
+  }
+
+  /** Load the variable scope context shared by HTTP-file template helpers. */
+  #loadVariableContext(input: {
+    workspaceId: WorkspaceId
+    collectionId: CollectionId | null
+    environmentId: EnvironmentId | null
+    localVariables?: Record<string, string>
+  }): RequestContext {
+    const appSettings = this.#workspaces.getSettings()
+    return this.#loadContext(
+      input.workspaceId,
+      createEmptyRequest('HTTP file script variables'),
+      input.collectionId,
+      input.environmentId,
+      appSettings,
+      { iteration: 0, iterationCount: 1, iterationData: {} },
+      input.localVariables,
+    )
+  }
+
+  /**
    * Build the wire-level request preview for the current request without sending it or running
    * scripts. Variables, collection/request auth and the active cookie jar are resolved.
    * @param input - Request and scope ids.
@@ -554,7 +604,7 @@ export class HttpService {
       rawRequest = null
     }
     try {
-      dispatcher = createDispatcher(settings.strictSSL, appSettings.proxyUrl)
+      dispatcher = createDispatcher(appSettings.strictSSL && settings.strictSSL, appSettings.proxyUrl)
       let currentUrl = new URL(resolved.url)
       let method = resolved.method
       let body = resolved.body
@@ -793,7 +843,7 @@ export class HttpService {
         headers.append(header.key, header.value)
       }
       if (!hasCookie && jarHeader !== undefined) headers.append('Cookie', jarHeader)
-      dispatcher = createDispatcher(true, appSettings.proxyUrl)
+      dispatcher = createDispatcher(appSettings.strictSSL, appSettings.proxyUrl)
       const response = await undiciFetch(url.toString(), {
         method: request.method,
         headers,
